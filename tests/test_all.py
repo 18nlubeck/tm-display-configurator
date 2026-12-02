@@ -170,6 +170,7 @@ class AppTests(unittest.TestCase):
         self.assertIn("Tournament Manager Display Configurator Tool", r.text)
         self.assertIn(core.__version__, r.text)
         self.assertNotIn("VEX", r.text)
+        self.assertIn("/api/events", r.text)
 
     def test_security_checks(self):
         self.assertEqual(self.post("/api/parse", {"text": ""}, headers={}).status_code, 403)
@@ -232,6 +233,137 @@ class AppTests(unittest.TestCase):
 
     def test_info(self):
         self.assertEqual(self.post("/api/info", {}).json()["version"], core.__version__)
+
+
+class LifecycleTests(unittest.TestCase):
+    def setUp(self):
+        self.now = [1000.0]
+        self.lc = app.Lifecycle(clock=lambda: self.now[0])
+
+    def tick(self, seconds):
+        self.now[0] += seconds
+
+    def test_never_opened_quits_after_startup_wait(self):
+        self.tick(app.Lifecycle.STARTUP_WAIT - 1)
+        self.assertFalse(self.lc.should_exit())
+        self.tick(2)
+        self.assertTrue(self.lc.should_exit())
+
+    def test_close_quits_after_grace_but_refresh_does_not(self):
+        self.lc.connect("a")
+        self.assertFalse(self.lc.should_exit())
+        self.lc.disconnect("a")
+        self.assertFalse(self.lc.should_exit())          # starts the grace period
+        self.tick(2)
+        self.lc.connect("a2")                            # a refreshed page reconnects
+        self.tick(10)
+        self.assertFalse(self.lc.should_exit())
+        self.lc.disconnect("a2")
+        self.assertFalse(self.lc.should_exit())
+        self.tick(app.Lifecycle.GRACE + 1)
+        self.assertTrue(self.lc.should_exit())
+
+    def test_second_window_keeps_app_alive(self):
+        self.lc.connect("a"); self.lc.connect("b")
+        self.lc.disconnect("a")
+        self.tick(600)
+        self.assertFalse(self.lc.should_exit())
+        self.lc.disconnect("b")
+        self.lc.should_exit()
+        self.tick(app.Lifecycle.GRACE)
+        self.assertTrue(self.lc.should_exit())
+
+
+class StartupTests(unittest.TestCase):
+    def run_main(self, port, *extra):
+        t = threading.Thread(target=app.main, args=(["--no-open", "--port", str(port), *extra],), daemon=True)
+        t.start()
+        return t
+
+    def wait_up(self, port, version=None, timeout=5):
+        import time
+        end = time.time() + timeout
+        while time.time() < end:
+            running = app.find_running(port)
+            if running and (version is None or running[1] == version):
+                return running
+            time.sleep(0.1)
+        return None
+
+    def open_window(self, port, sid):
+        """What a browser window does: keep one connection open. Closing it = closing the window."""
+        import socket
+        sock = socket.create_connection(("127.0.0.1", port), timeout=10)
+        sock.sendall(f"GET /api/events?sid={sid} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n".encode())
+        buf = b""
+        while b": open" not in buf:                       # the app has registered this window
+            buf += sock.recv(1024)
+        return sock
+
+    def post(self, port, path, body=None):
+        return requests.post(f"http://127.0.0.1:{port}{path}", json=body or {}, headers={"X-TM": "1"}, timeout=5)
+
+    def test_busy_port_moves_to_next_instead_of_sharing(self):
+        a = app.make_server(9330)
+        try:
+            b = app.make_server(9330)
+            try:
+                self.assertEqual(b.server_address[1], 9331)
+            finally:
+                b.server_close()
+        finally:
+            a.server_close()
+
+    def test_closing_the_window_quits_the_app(self):
+        t = self.run_main(9340)
+        self.assertTrue(self.wait_up(9340))
+        window = self.open_window(9340, "w1")
+        window.close()                                    # the window is closed
+        t.join(timeout=20)
+        self.assertFalse(t.is_alive(), "app should quit after its window closes")
+        self.assertIsNone(app.find_running(9340))
+
+    def test_refresh_does_not_quit(self):
+        import time
+        t = self.run_main(9345)
+        self.assertTrue(self.wait_up(9345))
+        self.open_window(9345, "w1").close()              # page unloads...
+        time.sleep(1.5)
+        keep = self.open_window(9345, "w2")               # ...and the reloaded page connects
+        time.sleep(app.Lifecycle.GRACE + 2)
+        self.assertTrue(t.is_alive())
+        self.assertIsNotNone(app.find_running(9345))
+        keep.close()
+        t.join(timeout=20)
+        self.assertFalse(t.is_alive())
+
+    def test_second_launch_reuses_same_version(self):
+        t = self.run_main(9350)
+        self.assertTrue(self.wait_up(9350))
+        keep = self.open_window(9350, "w1")
+        second = self.run_main(9350)
+        second.join(timeout=5)
+        self.assertFalse(second.is_alive(), "a second launch should hand over and exit")
+        self.assertTrue(t.is_alive())
+        self.post(9350, "/api/quit")
+        t.join(timeout=10)
+        keep.close()
+
+    def test_second_launch_replaces_older_version(self):
+        real = core.__version__
+        core.__version__ = "0.0.1"
+        try:
+            old = self.run_main(9360)
+            self.assertTrue(self.wait_up(9360, "0.0.1"))
+        finally:
+            core.__version__ = real
+        new = self.run_main(9360)
+        self.assertTrue(self.wait_up(9360, real, timeout=10), "the new version should take over the same port")
+        old.join(timeout=10)
+        self.assertFalse(old.is_alive())
+        self.post(9360, "/api/quit")
+        new.join(timeout=10)
+        self.assertFalse(new.is_alive())
 
 
 if __name__ == "__main__":

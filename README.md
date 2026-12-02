@@ -22,7 +22,8 @@ in one click, instead of opening each Pi's web page by hand.
 ## Quick start (event staff)
 
 1. **Download** `TMDisplayConfigurator.exe` (and the sheet template if you want it) from the [latest release](../../releases/latest).
-2. **Run `TMDisplayConfigurator.exe`.** A black window opens and your browser shows the app. Leave the black window open.
+2. **Run `TMDisplayConfigurator.exe`.** The app opens in its own window (using Edge or Chrome, which Windows already has).
+   **Closing that window quits the app.** Starting it again while it is open just brings up the same window.
 3. **Add your displays** (any mix of these):
    - **From the network:** check the *Network prefix* (e.g. `10.0.0.`), click **Search**, tick the displays you want, and
      **Add selected to the table**. No sheet needed.
@@ -44,6 +45,9 @@ in one click, instead of opening each Pi's web page by hand.
 6. **Push selected.** If the sheet or table has no Tournament Manager password, the app asks for it once per server
    (it is kept in memory only, never saved or put in downloads). Rows end as *Done - verified* or say what went wrong.
    **Save push results** keeps a record of the push.
+
+**If something goes wrong:** the app writes a log to `%LOCALAPPDATA%\TMDisplayConfigurator\app.log`. A
+`TMDisplayConfigurator-debug.exe` build (in the workflow's Artifacts) shows a console window with the same messages.
 
 **Windows warning:** the app is not code-signed, so Windows SmartScreen may say *"Windows protected your PC"*.
 Click **More info > Run anyway**. Some antivirus tools also flag apps built this way; the source is in this repo and
@@ -80,6 +84,8 @@ Key Color is only used when Overlay is on.
 - Only settings the tool controls are sent; other Pi settings (frame rate, sounds, etc.) are left alone.
 - The table is locked while a check or push is running, so results can't land on the wrong row.
 - The app listens on your own computer only (`127.0.0.1`) and rejects requests from other web pages.
+- Only one copy runs at a time: starting it again reuses the running copy, or replaces an older version.
+- Closing the window with edits that haven't been pushed asks you to confirm first.
 - Network search only probes private address ranges (10.x, 172.16-31.x, 192.168.x) on one /24 at a time.
 
 ## Status and known limits
@@ -96,7 +102,9 @@ Key Color is only used when Overlay is on.
 
 ```
 pip install -r requirements.txt
-python app.py                 # the app (opens your browser)
+python app.py                 # the app (opens its own window; closing it quits)
+python app.py --tab           # use a normal browser tab instead of an app window
+python app.py --keep-running --no-open   # server only: stays up until Ctrl+C
 python push.py --dry-run      # command-line check of Export.csv, sends nothing
 python push.py                # command-line push (asks for the TM password if the CSV has none)
 ```
@@ -119,7 +127,7 @@ python -m unittest discover tests -v
 
 The Windows app is built by GitHub Actions (`.github/workflows/build.yml`) on a Windows runner.
 
-- **Test build:** Actions tab > *Test and build Windows app* > *Run workflow*. The `.exe` appears under that run's Artifacts.
+- **Test build:** Actions tab > *Test and build Windows app* > *Run workflow*. The `.exe` files appear under that run's Artifacts.
 - **Release:** Releases > *Draft a new release* > *Choose a tag* > type a new tag such as `v1.1.0` > *Create new tag* > Publish.
   The tag starts the workflow, which runs the tests, builds `TMDisplayConfigurator.exe`, and adds it and the sheet template
   to that release (allow a few minutes).

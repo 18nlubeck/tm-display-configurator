@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import requests
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 
 # Display type numbers used by the Pi
 TYPES = {"audience": "1", "pit": "2", "field": "3"}

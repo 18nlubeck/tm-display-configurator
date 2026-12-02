@@ -60,6 +60,7 @@ PAGE = r"""<!doctype html>
   <span class="spacer"></span>
   <button id="btn-quit" title="Stop the app">Quit</button>
 </header>
+<div id="lost" hidden style="background:#fdecea;color:#b3261e;padding:10px 24px;font-weight:600">The app has stopped, so nothing here will work. Close this window and start Tournament Manager Display Configurator again.</div>
 <main>
 
   <div class="card">
@@ -126,7 +127,7 @@ PAGE = r"""<!doctype html>
       compares it with the table; nothing is changed on a display until you click "Push selected".</p>
   </div>
 </main>
-<footer>Runs only on this computer. Leave the black window open while you use this page; closing it stops the app.</footer>
+<footer>Runs only on this computer. Closing this window quits the app.</footer>
 
 <script>
 const $ = s => document.querySelector(s);
@@ -145,7 +146,7 @@ async function api(path, body) {
     const r = await fetch(path, {method:'POST', headers:{'Content-Type':'application/json','X-TM':'1'}, body:JSON.stringify(body || {})});
     return await r.json();
   } catch (e) {
-    return {error: 'Lost connection to the app. Is the black window still open?'};
+    return {error: 'Lost connection to the app. It may have been closed: start it again.'};
   }
 }
 function csvQuote(v) { v = String(v ?? ''); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
@@ -168,7 +169,7 @@ const diffKeys = (payload, cur) => Object.keys(payload).filter(k => !same(cur[k]
 /* ---------- the row model ---------- */
 function blankRow(o) {
   return Object.assign({ip:'', hdmi:'1', name:'', type:'', fieldset:'', field:'', pit:'', server:'', password:'', overlay:false,
-    keycolor:'#00ff00', selected:true, problem:null, payload:null, target:'', config:null, error:'', busy:'', pushed:false,
+    keycolor:'#00ff00', selected:true, dirty:false, problem:null, payload:null, target:'', config:null, error:'', busy:'', pushed:false,
     showDetails:false}, o || {});
 }
 function fromExport(x, config) {
@@ -279,7 +280,7 @@ function onEdit(el) {
   if (r[k] === v) return;
   r[k] = v;
   if (k === 'selected') { updateSummary(); renderPw(); return; }
-  r.error = ''; r.pushed = false; runNote = '';
+  r.error = ''; r.pushed = false; r.dirty = true; runNote = '';
   updateRow(i); updateSummary(); scheduleValidate();
 }
 $('#tbody').addEventListener('input', e => onEdit(e.target));
@@ -293,7 +294,7 @@ $('#tbody').addEventListener('click', e => {
 $('#selall').addEventListener('change', e => { rows.forEach(r => { r.selected = e.target.checked; }); refreshAll(); });
 $('#btn-blank').addEventListener('click', () => {
   const last = rows[rows.length - 1];
-  rows.push(blankRow({server: last ? last.server : '', password: last ? last.password : ''}));
+  rows.push(blankRow({server: last ? last.server : '', password: last ? last.password : '', dirty: true}));
   buildTable(); validateNow();
   const ip = $(`#tbody tr[data-row="${rows.length - 1}"] [data-k="ip"]`); if (ip) ip.focus();
 });
@@ -442,7 +443,7 @@ async function pushOne(i) {
   const res = await api('/api/push', {row: toExport(r), password: pwBy[s] || '', no_password: !!noPw[s]});
   r.busy = '';
   const stamp = new Date().toLocaleString();
-  if (res.ok) { r.config = res.config; r.pushed = true; log.push([stamp, r.ip.trim(), r.hdmi, r.name, 'OK', '']); }
+  if (res.ok) { r.config = res.config; r.pushed = true; r.dirty = false; log.push([stamp, r.ip.trim(), r.hdmi, r.name, 'OK', '']); }
   else { const m = res.error || 'unknown error'; r.error = 'Failed: ' + m; log.push([stamp, r.ip.trim(), r.hdmi, r.name, 'FAIL', m]); }
   updateRow(i);
 }
@@ -477,11 +478,23 @@ $('#btn-check').addEventListener('click', () => guarded(runCheck));
 $('#btn-push').addEventListener('click', () => guarded(runPush));
 $('#btn-log').addEventListener('click', () => download('push_results.csv', [['Time', 'IP', 'HDMI', 'Display Name', 'Result', 'Detail'], ...log]));
 
+/* ---------- keeping the app and this window in step ---------- */
+const sid = Math.random().toString(36).slice(2) + Date.now().toString(36);
+// One connection stays open while this window is open. When the window closes the app notices and quits;
+// if the app stops, the connection drops and the banner appears.
+const link = new EventSource('/api/events?sid=' + sid);
+link.onopen = () => { $('#lost').hidden = true; };
+link.onerror = () => { if (!window.__quitting) $('#lost').hidden = false; };
+// Warn before closing if there are edits that have not been pushed.
+window.addEventListener('beforeunload', e => { if (rows.some(r => r.dirty)) { e.preventDefault(); e.returnValue = ''; } });
+
 /* ---------- start-up ---------- */
 $('#btn-quit').addEventListener('click', async () => {
   if (!confirm('Stop the app? You can start it again any time.')) return;
+  window.__quitting = true;
   await api('/api/quit');
-  document.body.innerHTML = '<p style="padding:40px;font-family:sans-serif">The app has stopped. You can close this tab.</p>';
+  document.body.innerHTML = '<p style="padding:40px;font-family:sans-serif">The app has stopped. You can close this window.</p>';
+  window.close();
 });
 (async () => {
   buildTable();
