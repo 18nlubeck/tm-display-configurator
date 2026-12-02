@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+build/
+dist/
+*.spec
+.venv/
+# files created while using the tools (not part of the project)
+/Export.csv
+/*_results.csv
+/current_displays.csv
