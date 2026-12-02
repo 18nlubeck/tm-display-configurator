@@ -303,6 +303,26 @@ class StartupTests(unittest.TestCase):
     def post(self, port, path, body=None):
         return requests.post(f"http://127.0.0.1:{port}{path}", json=body or {}, headers={"X-TM": "1"}, timeout=5)
 
+    def test_finding_a_running_copy_is_fast_even_when_closed_ports_are_slow(self):
+        """Windows can take ~0.6 s to refuse a connection to an unused port; the 20 probes must overlap."""
+        import time
+
+        class SlowSession:
+            trust_env = False
+            def __enter__(self): return self
+            def __exit__(self, *args): pass
+            def get(self, url, timeout=None):
+                time.sleep(0.6)
+                raise requests.exceptions.ConnectTimeout("simulated slow refusal")
+
+        real, app._local = app._local, SlowSession
+        try:
+            start = time.time()
+            self.assertIsNone(app.find_running(9300))
+            self.assertLess(time.time() - start, 3.0)
+        finally:
+            app._local = real
+
     def test_busy_port_moves_to_next_instead_of_sharing(self):
         a = app.make_server(9330)
         try:

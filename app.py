@@ -155,16 +155,28 @@ def _local():
     return s
 
 
-def find_running(port):
-    """(port, version) of a Configurator that is already running, else None."""
+def _ping(port):
     with _local() as s:
-        for p in range(port, port + 20):
-            try:
-                info = s.get(f"http://127.0.0.1:{p}/api/ping", timeout=0.6).json()
-                if info.get("app") == APP_ID:
-                    return p, info.get("version")
-            except (requests.exceptions.RequestException, ValueError, AttributeError):
-                continue
+        try:
+            info = s.get(f"http://127.0.0.1:{port}/api/ping", timeout=0.6).json()
+            if info.get("app") == APP_ID:
+                return port, info.get("version")
+        except (requests.exceptions.RequestException, ValueError, AttributeError):
+            pass
+    return None
+
+
+def find_running(port):
+    """(port, version) of a Configurator that is already running, else None.
+
+    All 20 candidate ports are probed at the same time. On Windows a connection to an unused local port
+    can take half a second or more to be refused, so probing them one by one would delay every start by
+    many seconds."""
+    ports = range(port, port + 20)
+    with ThreadPoolExecutor(max_workers=len(ports)) as pool:
+        for hit in pool.map(_ping, ports):                 # results come back in port order
+            if hit:
+                return hit
     return None
 
 
