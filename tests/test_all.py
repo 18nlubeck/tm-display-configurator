@@ -1,0 +1,238 @@
+"""Run from the repo folder:  python -m unittest discover tests -v"""
+import json
+import os
+import sys
+import threading
+import unittest
+
+import requests
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import app      # noqa: E402
+import core     # noqa: E402
+from fake_pi import FakePi  # noqa: E402
+
+HEADER = "IP,HDMI,Name,Type,FieldSet,Field,PitID,Server,Password,Overlay,KeyColor\n"
+
+
+def row(**kw):
+    base = {"IP": "10.0.0.5", "HDMI": "1", "Name": "D", "Type": "Pit", "FieldSet": "", "Field": "",
+            "PitID": "6", "Server": "10.0.0.20", "Password": "", "Overlay": "false", "KeyColor": ""}
+    base.update(kw)
+    return base
+
+
+class PayloadTests(unittest.TestCase):
+    def test_pit_sends_only_pit_id(self):
+        p = core.build_payload(row())
+        self.assertEqual(p["pitdisplayid"], "6")
+        self.assertNotIn("fieldsetid", p)
+        self.assertNotIn("fieldid", p)
+        self.assertNotIn("keycolor", p)
+
+    def test_field_needs_set_and_field(self):
+        with self.assertRaises(ValueError):
+            core.build_payload(row(Type="Field", FieldSet="3"))
+        p = core.build_payload(row(Type="Field", FieldSet="3", Field="5"))
+        self.assertEqual((p["fieldsetid"], p["fieldid"]), ("3", "5"))
+        self.assertNotIn("pitdisplayid", p)
+
+    def test_audience_and_overlay(self):
+        p = core.build_payload(row(Type="Audience", FieldSet="1", Overlay="true", KeyColor="#ff00ff"))
+        self.assertEqual(p["displaytype"], "1")
+        self.assertEqual((p["overlay"], p["keycolor"]), ("true", "#ff00ff"))
+
+    def test_bad_type(self):
+        with self.assertRaises(ValueError):
+            core.build_payload(row(Type="Banana"))
+
+    def test_ip_validation(self):
+        core.check_ip("10.0.0.1")
+        core.check_ip("127.0.0.1:8099")
+        for bad in ("10.0.0", "300.1.1.1", "abc", "10.0.0.1:"):
+            with self.assertRaises(ValueError):
+                core.check_ip(bad)
+
+
+class JobTests(unittest.TestCase):
+    def test_duplicates_and_problems(self):
+        text = (HEADER + "10.0.0.5,1,A,Pit,,,6,s,,false,\n"
+                         "10.0.0.5,1,B,Pit,,,2,s,,false,\n"      # same output twice
+                         "10.0.0.5,2,C,Pit,,,3,s,,false,\n"      # other output is fine
+                         "nope,1,D,Pit,,,1,s,,false,\n"
+                         ",,,,,,,,,,\n")                          # blank row ignored
+        jobs, problems = core.prepare_jobs(core.parse_csv_text(text))
+        self.assertEqual([j["name"] for j in jobs], ["A", "C"])
+        self.assertEqual(len(problems), 2)
+        self.assertIn("overwrite", problems[0]["message"])
+
+    def test_missing_columns(self):
+        with self.assertRaises(ValueError):
+            core.parse_csv_text("IP,Name\n1.1.1.1,a\n")
+
+    def test_bom_is_ignored(self):
+        self.assertEqual(len(core.parse_csv_text("\ufeff" + HEADER + "10.0.0.5,1,A,Pit,,,6,s,,false,\n")), 1)
+
+
+class PiTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.pi = FakePi(outputs=1).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.pi.stop()
+
+    def test_push_merges_and_verifies(self):
+        payload = core.build_payload(row(Type="Field", FieldSet="3", Field="5", Name="Merge"))
+        now = core.push(self.pi.address, 0, payload)
+        self.assertEqual(now["displayname"], "Merge")
+        self.assertEqual(now["framerate"], 30)           # untouched setting survives
+        self.assertEqual(core.mismatches(payload, now), [])
+
+    def test_read_and_row_export(self):
+        core.push(self.pi.address, 0, core.build_payload(row(Name="Pit One", PitID="4")))
+        cfg = core.read_config(self.pi.address, 0)
+        r = core.config_to_row(self.pi.address, 0, cfg)
+        self.assertEqual((r["Name"], r["Type"], r["PitID"], r["FieldSet"]), ("Pit One", "Pit", 4, ""))
+
+    def test_missing_output_and_offline(self):
+        with self.assertRaises(RuntimeError) as c:
+            core.read_config(self.pi.address, 1)
+        self.assertIn("not found", str(c.exception))
+        with self.assertRaises(RuntimeError) as c:
+            core.read_config("127.0.0.1:1", 0)
+        self.assertIn("could not connect", str(c.exception))
+
+
+class ValidateTests(unittest.TestCase):
+    def test_validate_rows_order_and_duplicates(self):
+        res = core.validate_rows([row(Name="A"), row(Name="B"), row(HDMI="2", Name="C"), row(IP="")])
+        self.assertEqual([bool(r["problem"]) for r in res], [False, True, False, True])
+        self.assertIn("row 1", res[1]["problem"])
+        self.assertEqual(res[3]["problem"], "IP address is required")
+        self.assertEqual(res[0]["target"], "Pit Display 6")
+
+    def test_scan_rejects_bad_input(self):
+        for args in (("abc",), ("8.8.8.",), ("10.0.0.", 5, 1), ("10.0.0.", 0, 10)):
+            with self.assertRaises(ValueError):
+                core.scan_network(*args)
+
+
+class ScanTests(unittest.TestCase):
+    def test_scan_finds_fake_pi_with_both_outputs(self):
+        pi = FakePi(outputs=2).start()
+        try:
+            found = core.scan_network("127.0.0.", 1, 1, port=pi.port)
+        finally:
+            pi.stop()
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["ip"], f"127.0.0.1:{pi.port}")
+        self.assertEqual([o["hdmi"] for o in found[0]["outputs"]], [1, 2])
+
+    def test_scan_ignores_non_displays(self):
+        import http.server
+        class NotADisplay(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a): pass
+            def do_GET(self):
+                self.send_response(200); self.end_headers(); self.wfile.write(b'{"hello": 1}')
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), NotADisplay)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            self.assertEqual(core.scan_network("127.0.0.", 1, 1, port=srv.server_address[1]), [])
+        finally:
+            srv.shutdown(); srv.server_close()
+
+
+class AppTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.pi = FakePi(outputs=1).start()
+        cls.srv = app.make_server(0)
+        cls.base = f"http://127.0.0.1:{cls.srv.server_address[1]}"
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+        cls.srv.server_close()
+        cls.pi.stop()
+
+    def post(self, path, body, headers=None):
+        h = {"X-TM": "1"} if headers is None else headers
+        return requests.post(self.base + path, json=body, headers=h, timeout=15)
+
+    def test_page_served_and_named(self):
+        r = requests.get(self.base + "/", timeout=5)
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("Tournament Manager Display Configurator Tool", r.text)
+        self.assertIn(core.__version__, r.text)
+        self.assertNotIn("VEX", r.text)
+
+    def test_security_checks(self):
+        self.assertEqual(self.post("/api/parse", {"text": ""}, headers={}).status_code, 403)
+        r = requests.post(self.base + "/api/parse", json={}, headers={"X-TM": "1", "Host": "evil.example"}, timeout=5)
+        self.assertEqual(r.status_code, 403)
+        r = requests.get(self.base + "/", headers={"Host": "evil.example"}, timeout=5)
+        self.assertEqual(r.status_code, 403)
+
+    def test_parse_validate(self):
+        text = HEADER + "10.0.0.5,1,A,Pit,,,6,10.0.0.20,secret,false,\n10.0.0.5,1,B,Pit,,,2,10.0.0.20,,false,\n"
+        rows = self.post("/api/parse", {"text": text}).json()["rows"]
+        self.assertEqual(rows[0]["Password"], "secret")
+        res = self.post("/api/validate", {"rows": rows}).json()["results"]
+        self.assertIsNone(res[0]["problem"])
+        self.assertIn("overwrite", res[1]["problem"])
+
+    def test_parse_errors(self):
+        self.assertIn("missing columns", self.post("/api/parse", {"text": "IP,Name\n1,2\n"}).json()["error"])
+        self.assertIn("No display rows", self.post("/api/parse", {"text": HEADER}).json()["error"])
+
+    def test_password_is_required_unless_declared_empty(self):
+        r = row(IP=self.pi.address, Name="PW", PitID="3")
+        out = self.post("/api/push", {"row": r}).json()
+        self.assertFalse(out["ok"])
+        self.assertIn("password is required", out["error"])
+        self.assertNotIn("PW", [p[1]["displayname"] for p in self.pi.posts])   # nothing was sent to the Pi
+        out = self.post("/api/push", {"row": r, "password": "tm-pass"}).json()
+        self.assertTrue(out["ok"])
+        self.assertEqual(out["config"]["pw"], "tm-pass")
+        out = self.post("/api/push", {"row": row(IP=self.pi.address, Name="NoPW", PitID="4"), "no_password": True}).json()
+        self.assertTrue(out["ok"])
+        self.assertEqual(out["config"]["pw"], "")
+
+    def test_csv_password_is_used_without_prompt(self):
+        out = self.post("/api/push", {"row": row(IP=self.pi.address, Name="FromCsv", Password="csvpw")}).json()
+        self.assertTrue(out["ok"])
+        self.assertEqual(out["config"]["pw"], "csvpw")
+
+    def test_read_scan_and_edit_then_push(self):
+        a = self.pi.address
+        read = self.post("/api/read", {"targets": [{"ip": a, "hdmi": 1}, {"ip": a, "hdmi": 2}, {"ip": "bogus", "hdmi": 1}]}).json()["results"]
+        self.assertTrue(read[0]["ok"])
+        self.assertFalse(read[1]["ok"])      # HDMI 2 not plugged in on the fake Pi
+        self.assertFalse(read[2]["ok"])
+        scan = self.post("/api/scan", {"prefix": "127.0.0.", "start": 1, "end": 1, "port": self.pi.port}).json()
+        self.assertEqual(scan["found"][0]["outputs"][0]["row"]["IP"], a)
+        # import what was found, edit it (as the user would in the table), push it back
+        imported = scan["found"][0]["outputs"][0]["row"]
+        imported.update({"Name": "Edited", "Type": "Field", "FieldSet": "2", "Field": "4"})
+        out = self.post("/api/push", {"row": imported, "no_password": True}).json()
+        self.assertTrue(out["ok"])
+        self.assertEqual((out["config"]["displayname"], out["config"]["fieldsetid"], out["config"]["fieldid"]),
+                         ("Edited", 2, 4))
+        bad = self.post("/api/push", {"row": dict(imported, HDMI="2"), "no_password": True}).json()
+        self.assertFalse(bad["ok"])
+        self.assertIn("not found", bad["error"])
+
+    def test_scan_errors(self):
+        self.assertIn("private networks", self.post("/api/scan", {"prefix": "8.8.8."}).json()["error"])
+
+    def test_info(self):
+        self.assertEqual(self.post("/api/info", {}).json()["version"], core.__version__)
+
+
+if __name__ == "__main__":
+    unittest.main()
