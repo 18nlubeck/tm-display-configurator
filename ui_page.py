@@ -43,7 +43,7 @@ PAGE = r"""<!doctype html>
   table.edit { font-size: 13px; }
   table.edit th { font-size: 12px; white-space: normal; vertical-align: bottom; }
   table.edit td, table.edit th { padding: 4px 3px; }
-  table.edit input.ip { width: 112px; } table.edit input.name { width: 140px; } table.edit input.num { width: 52px; }
+  table.edit input.ip { width: 122px; } table.edit input.name { width: 140px; } table.edit input.num { width: 52px; }
   table.edit select { max-width: 96px; }
   table.edit td.n { color: #888; text-align: right; width: 22px; }
   table.edit td.c { text-align: center; white-space: nowrap; }
@@ -118,7 +118,7 @@ PAGE = r"""<!doctype html>
     </div>
 
     <div class="panel" data-panel="ip" hidden>
-      <div class="row"><input type="text" id="add-ip" size="16" placeholder="145 or 10.0.0.145"><button id="btn-addip">Add</button>
+      <div class="row"><input type="text" id="add-ip" style="width:180px" placeholder="145 or 10.0.0.145"><button id="btn-addip">Add</button>
         <span class="muted">Reads the display and adds it to the table. A last number on its own uses the prefix above.</span>
         <span class="muted" id="ip-msg"></span></div>
     </div>
@@ -138,11 +138,12 @@ PAGE = r"""<!doctype html>
       <div class="row">
         <b>Tournament Manager password</b>
         <span class="muted">Required to send. Kept only in this page's memory: never saved, never put in downloads.</span>
+        <span class="muted"><i>Displays don't report their password, so it is sent but not checked.</i></span>
       </div>
       <div id="pw-warn" hidden></div>
       <div id="pw-list"></div>
       <div class="row" style="margin-top:6px">
-        <input type="text" id="add-server" size="16" placeholder="Add server: 20 or 10.0.0.20">
+        <input type="text" id="add-server" style="width:210px" placeholder="Add server: 20 or 10.0.0.20">
         <button id="btn-add-server">Add server</button><span class="muted" id="server-msg"></span>
       </div>
     </div>
@@ -239,9 +240,7 @@ function effectivePw(r) { return r.password || pwBy[r.server.trim()] || ''; }
 function diffOf(r) {
   if (!r.payload || !r.config) return null;
   const p = Object.assign({}, r.payload);
-  const got = r.config.pw;
-  if (r.pwNote || got === '' || got === null || got === undefined || /^[*\u2022]+$/.test(String(got))) delete p.pw;   // this display doesn't report its password, so it can't be compared
-  if (!p.pw) { const e = effectivePw(r); if (e) p.pw = e; else delete p.pw; }
+  delete p.pw;                                   // displays don't report their password, so it is never compared
   return diffKeys(p, r.config);
 }
 function statusOf(r) {
@@ -251,7 +250,6 @@ function statusOf(r) {
   if (r.error) return [r.error, 'bad'];
   const d = diffOf(r);
   if (d) return d.length ? ['Will change: ' + d.map(k => LABELS[k] || k).join(', '), 'warn']
-                         : r.pushed && r.pwNote ? ['Done - verified. (The password can\'t be checked: ' + r.pwNote + '.)', 'ok']
                          : [r.pushed ? 'Done - verified' : 'Matches the display', 'ok'];
   return ['Not checked yet', 'gray'];
 }
@@ -425,7 +423,7 @@ function renderPw() {
   if (key === pwKey) { updatePwWarning(); return; }
   pwKey = key;
   list.innerHTML = servers.length ? servers.map(s => `<div class="pwrow" data-server="${esc(s)}"><span class="bang" title="A password is needed">!</span><span>TM server <b>${esc(s)}</b></span>` +
-      `<input type="${showPw[s] ? 'text' : 'password'}" data-pw="${esc(s)}" value="${esc(pwBy[s] || '')}" placeholder="TM password" autocomplete="new-password" ${noPw[s] ? 'disabled' : ''}>` +
+      `<input type="${showPw[s] ? 'text' : 'password'}" data-pw="${esc(s)}" value="${esc(pwBy[s] || '')}" placeholder="TM password" style="width:190px" autocomplete="new-password" ${noPw[s] ? 'disabled' : ''}>` +
       `<label><input type="checkbox" data-show="${esc(s)}" ${showPw[s] ? 'checked' : ''}> Show</label>` +
       `<label><input type="checkbox" data-nopw="${esc(s)}" ${noPw[s] ? 'checked' : ''}> This server has no password</label>` +
       (rowsDifferFrom(s) ? `<button class="link" data-useall="${esc(s)}">Use for all displays</button>` : '') +

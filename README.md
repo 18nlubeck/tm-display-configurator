@@ -15,7 +15,7 @@ in one click, instead of opening each Pi's web page by hand.
 
 | Piece | What it does |
 |---|---|
-| **The app** (Windows `.exe`) | One page with an editable table of displays. Add displays from a CSV, by searching the network, or by IP. Check what is on each one, edit anything, and push. No install and no Python needed. |
+| **The app** (`TMDisplayConfigurator.exe`, Windows) | One page with an editable table of displays. Add displays by searching the network, by IP, or from a CSV. Check what is on each one, edit anything, sort the table, and send the settings. No install and no Python needed. |
 | **Sheet template** (`templates/TM_Display_Configurator_Template.xlsx`) | Optional. Plan many displays in advance: pick names from dropdowns and the sheet fills in the Field Set / Field / Pit IDs and checks every row. Works in Google Sheets and Excel. |
 | **`push.py`** | The same push from the command line, for people who prefer that. |
 
@@ -23,31 +23,40 @@ in one click, instead of opening each Pi's web page by hand.
 
 1. **Download** `TMDisplayConfigurator.exe` (and the sheet template if you want it) from the [latest release](../../releases/latest).
 2. **Run `TMDisplayConfigurator.exe`.** The app opens in its own window (using Edge or Chrome, which Windows already has).
-   **Closing that window quits the app.** Starting it again while it is open just brings up the same window.
-3. **Add your displays** (any mix of these):
+   **Closing that window quits the app.** Starting it again while it is open opens another window on the same running app.
+3. **Add your displays** in section 1 (any mix of these; use the three tabs):
    - **From the network:** check the *Network prefix* (e.g. `10.0.0.`), click **Search**, tick the displays you want, and
-     **Add selected to the table**. No sheet needed.
+     **Add selected to the table**. No sheet needed. If the computer is on several networks, each one is listed next to
+     the prefix box; click one to use it.
    - **By IP address:** type `145` (uses the prefix) or a full IP and click **Add**.
    - **From a CSV:** drop in the **Export** tab of the sheet saved as CSV (see below).
-4. **Review and edit** in the table. Every cell can be changed; cells that don't apply to the chosen Type are greyed out.
-   The Status column always says what will happen:
+   - **Or type them in:** use the empty row at the bottom of the table. Typing in it adds a fresh empty row below.
+4. **Enter the Tournament Manager password** in the yellow box at the top of section 2 (once per server, kept in memory only,
+   never saved or put in downloads). Use **Add server** to add a server before any display uses it, and **Remove** to drop
+   one that nothing uses. The **Send** button stays off, with a red warning, until each server has a password or is ticked
+   *This server has no password*. Displays never report their password, so it is sent but not checked.
+5. **Review and edit** in the table. Every cell can be changed; cells that don't apply to the chosen Type are greyed out.
+   Click a column heading to sort. The **✕** at the left of a row removes it. The Status column says what will happen:
 
    | Status | Meaning |
    |---|---|
    | Not checked yet | Valid, but the display hasn't been read yet |
    | Matches the display | The display already has these settings |
    | Will change: ... | Lists what differs from the display |
-   | Fix: ... | The row has a problem; it can't be pushed until fixed |
-   | Can't reach: / Failed: ... | The display didn't answer, or the push didn't stick |
-   | Done - verified | Pushed, then read back and confirmed |
+   | Fix: ... | The row has a problem; it can't be sent until fixed |
+   | Can't reach: / Failed: ... | The display didn't answer, or the settings didn't stick |
+   | Done - verified | Sent, then read back and confirmed |
 
-5. **Check selected** reads each display and compares it with the table (nothing is changed).
-6. **Push selected.** If the sheet or table has no Tournament Manager password, the app asks for it once per server
-   (it is kept in memory only, never saved or put in downloads). Rows end as *Done - verified* or say what went wrong.
-   **Save push results** keeps a record of the push.
+6. **Check displays** reads the ticked rows and shows what would change. It changes nothing.
+7. **Send settings** writes the table's values to the ticked displays. Rows end as *Done - verified* or say what went wrong.
+   **Download results** (it appears after a send) saves a record of what happened.
 
-**If something goes wrong:** the app writes a log to `%LOCALAPPDATA%\TMDisplayConfigurator\app.log`. A
-`TMDisplayConfigurator-debug.exe` build (in the workflow's Artifacts) shows a console window with the same messages.
+**Which file do I run?** Only `TMDisplayConfigurator.exe`; that is the one on the release page.
+`TMDisplayConfigurator-debug.exe` is the same app with a black console window that prints what it is doing. It only appears under a
+build's **Actions > (the run) > Artifacts**, never on the release page. Use it only if the normal one won't start: run it, and copy
+what the console says into an issue.
+
+**If something goes wrong:** the app also writes a log to `%LOCALAPPDATA%\TMDisplayConfigurator\app.log`.
 
 **Windows warning:** the app is not code-signed, so Windows SmartScreen may say *"Windows protected your PC"*.
 Click **More info > Run anyway**. Some antivirus tools also flag apps built this way; the source is in this repo and
@@ -80,12 +89,13 @@ Key Color is only used when Overlay is on.
 - Every row is checked **before** anything is sent; bad rows are explained and can't be pushed.
 - Two rows aimed at the same Pi output are refused (the second would overwrite the first).
 - Two enabled Field displays with the same Field Set and Field are flagged in the sheet.
-- After each push the app reads the settings back from the Pi and only reports success if they match.
+- After each send the app reads the settings back from the Pi and only reports success if they match (the password is the one exception, because displays never report it).
 - Only settings the tool controls are sent; other Pi settings (frame rate, sounds, etc.) are left alone.
-- The table is locked while a check or push is running, so results can't land on the wrong row.
+- The table is locked while a check or send is running, so results can't land on the wrong row.
 - The app listens on your own computer only (`127.0.0.1`) and rejects requests from other web pages.
 - Only one copy runs at a time: starting it again reuses the running copy, or replaces an older version.
-- Closing the window with edits that haven't been pushed asks you to confirm first.
+- Closing the window with edits that haven't been sent asks you to confirm first.
+- Send is switched off, with a red warning, until every ticked server has a password (or is marked as having none).
 - Network search only probes private address ranges (10.x, 172.16-31.x, 192.168.x) on one /24 at a time.
 
 ## Status and known limits
@@ -95,7 +105,7 @@ Key Color is only used when Overlay is on.
   and overlay on a live display. Reports and fixes are welcome.
 - Search assumes a standard /24 network (e.g. `10.0.0.1` to `10.0.0.254`) and displays answering on port 80.
 - Tournament Manager and display software versions used during testing have not been recorded yet. Add yours in an issue or pull request.
-- Pushing overwrites what is on the Pi. If you force-push displays from Tournament Manager afterward, TM's
+- Sending overwrites what is on the Pi. If you force-push displays from Tournament Manager afterward, TM's
   settings replace the ones you pushed.
 
 ## Run from source (Python 3.9 or newer; tested on 3.12)
@@ -142,6 +152,7 @@ core.py            shared logic: checks, talking to the Pis, network search
 push.py            command-line version
 templates/         sheet template and an example CSV
 tests/             tests and the simulated Pi
+assets/            app icon
 docs/              screenshots
 ```
 
