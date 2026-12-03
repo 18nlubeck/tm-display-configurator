@@ -6,6 +6,7 @@ PAGE = r"""<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tournament Manager Display Configurator Tool</title>
+<link rel="icon" type="image/png" href="data:image/png;base64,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">
 <style>
   :root { --navy:#1f3864; --line:#d9d9d9; --ok:#1b7f3b; --bad:#b3261e; --warn:#9a6700; --bg:#f6f7f9; }
   * { box-sizing: border-box; }
@@ -92,7 +93,7 @@ PAGE = r"""<!doctype html>
       </div>
       <div class="box">
         <h3>By IP address</h3>
-        <p class="muted">Reads the display and adds it to the table. A last number on its own uses the prefix above.</p>
+        <p class="muted">Reads the display and adds it to the table. A last number on its own uses the prefix above (this works in the table's IP and Server cells too).</p>
         <div class="row"><input type="text" id="add-ip" size="16" placeholder="145 or 10.0.0.145"><button id="btn-addip">Add</button></div>
         <p class="muted" id="ip-msg"></p>
       </div>
@@ -111,7 +112,17 @@ PAGE = r"""<!doctype html>
       <button id="btn-push" class="primary">Push selected</button>
       <button id="btn-log" disabled>Save push results</button>
     </div>
-    <div id="pw-block" hidden></div>
+    <div class="row" style="margin-bottom:10px">
+      <label>TM server for all displays <input type="text" id="bulk-server" size="16" placeholder="20 or 10.0.0.20"></label>
+      <button id="btn-bulk-server">Apply to all rows</button>
+      <span class="muted" id="bulk-msg"></span>
+    </div>
+    <div id="pw-block">
+      <div><b>Tournament Manager password.</b> It is required to push. Enter it once per server. It is kept only in this page's memory: never saved, and never put in downloads.</div>
+      <div class="row" style="margin-top:8px"><label>Add another server <input type="text" id="add-server" size="16" placeholder="20 or 10.0.0.20"></label>
+        <button id="btn-add-server">Add server</button><span class="muted" id="server-msg"></span></div>
+      <div id="pw-list"></div>
+    </div>
     <div class="scroll">
       <table class="edit">
         <thead><tr>
@@ -273,18 +284,20 @@ async function validateNow() {
 }
 
 /* ---------- editing ---------- */
-function onEdit(el) {
+function onEdit(el, finished) {
   const tr = el.closest('tr'); if (!tr || !el.dataset.k) return;
   const i = +tr.dataset.row, r = rows[i], k = el.dataset.k;
+  if (finished && (k === 'ip' || k === 'server')) { const f = fullIp(el.value); if (f !== el.value) el.value = f; }
   const v = el.type === 'checkbox' ? el.checked : el.value;
   if (r[k] === v) return;
   r[k] = v;
   if (k === 'selected') { updateSummary(); renderPw(); return; }
   r.error = ''; r.pushed = false; r.dirty = true; runNote = '';
   updateRow(i); updateSummary(); scheduleValidate();
+  if (k === 'server' && finished) renderPw();
 }
 $('#tbody').addEventListener('input', e => onEdit(e.target));
-$('#tbody').addEventListener('change', e => onEdit(e.target));
+$('#tbody').addEventListener('change', e => onEdit(e.target, true));
 $('#tbody').addEventListener('click', e => {
   const act = e.target.dataset.act; if (!act) return;
   const i = +e.target.closest('tr').dataset.row;
@@ -292,6 +305,19 @@ $('#tbody').addEventListener('click', e => {
   if (act === 'del') { if (locked()) return; rows.splice(i, 1); buildTable(); validateNow(); }
 });
 $('#selall').addEventListener('change', e => { rows.forEach(r => { r.selected = e.target.checked; }); refreshAll(); });
+function applyServer() {
+  if (locked()) return;
+  const box = $('#bulk-server'), msg = $('#bulk-msg'), v = fullIp(box.value);
+  if (!v) { msg.className = 'muted bad'; msg.textContent = 'Type the server address first.'; return; }
+  if (!rows.length) { msg.className = 'muted bad'; msg.textContent = 'There are no rows yet.'; return; }
+  box.value = v;
+  rows.forEach(r => { if (r.server !== v) { r.server = v; r.error = ''; r.pushed = false; r.dirty = true; } });
+  document.querySelectorAll('#tbody [data-k="server"]').forEach(el => { el.value = v; });
+  msg.className = 'muted ok'; msg.textContent = `Server set to ${v} on ${rows.length} row(s).`;
+  runNote = ''; refreshAll(); scheduleValidate();
+}
+$('#btn-bulk-server').addEventListener('click', applyServer);
+$('#bulk-server').addEventListener('keydown', e => { if (e.key === 'Enter') applyServer(); });
 $('#btn-blank').addEventListener('click', () => {
   const last = rows[rows.length - 1];
   rows.push(blankRow({server: last ? last.server : '', password: last ? last.password : '', dirty: true}));
@@ -307,24 +333,37 @@ $('#btn-savecsv').addEventListener('click', () => {
 });
 
 /* ---------- Tournament Manager password prompt ---------- */
-let pwKey = '';
-function serversNeedingPw() {
+let pwKey = null;
+function serversNeedingPw() {                 // selected rows that have no password of their own
   const s = new Set();
   selectedIdx().forEach(i => { if (!rows[i].password) s.add(rows[i].server.trim()); });
   return [...s].filter(Boolean).sort();
 }
+const extraServers = [];                       // servers added by hand, before any row uses them
+function serversShown() {                      // every server in the table plus the ones added by hand
+  return [...new Set(rows.map(r => r.server.trim()).concat(extraServers).filter(Boolean))].sort();
+}
 function renderPw() {
-  const servers = serversNeedingPw(), key = servers.join('|'), blk = $('#pw-block');
-  blk.hidden = servers.length === 0;
+  const servers = serversShown(), key = servers.join('|'), list = $('#pw-list');
   if (key === pwKey) return;
   pwKey = key;
-  blk.classList.remove('flash');
-  blk.innerHTML = '<div><b>Tournament Manager password needed.</b> It is required to push. Enter it once per server. ' +
-    'It is kept only in this page\'s memory: never saved, and never put in downloads.</div>' +
-    servers.map(s => `<div class="pwrow"><span>TM server <b>${esc(s)}</b></span>` +
+  $('#pw-block').classList.remove('flash');
+  list.innerHTML = servers.length ? servers.map(s => `<div class="pwrow"><span>TM server <b>${esc(s)}</b></span>` +
       `<input type="password" data-pw="${esc(s)}" value="${esc(pwBy[s] || '')}" placeholder="TM password" ${noPw[s] ? 'disabled' : ''}>` +
-      `<label><input type="checkbox" data-nopw="${esc(s)}" ${noPw[s] ? 'checked' : ''}> This server has no password</label></div>`).join('');
+      `<label><input type="checkbox" data-nopw="${esc(s)}" ${noPw[s] ? 'checked' : ''}> This server has no password</label></div>`).join('')
+    : '<div class="muted" style="margin-top:6px">No servers yet. Add one above, or set it in the table.</div>';
 }
+function addServer() {
+  const box = $('#add-server'), msg = $('#server-msg'), v = fullIp(box.value);
+  if (!v) { msg.className = 'muted bad'; msg.textContent = 'Type a server address first.'; return; }
+  if (!/^\d{1,3}(\.\d{1,3}){3}(:\d+)?$/.test(v)) { msg.className = 'muted bad'; msg.textContent = `'${v}' is not a valid address (for example 10.0.0.20).`; return; }
+  if (!extraServers.includes(v)) extraServers.push(v);
+  box.value = ''; msg.className = 'muted ok'; msg.textContent = `Added ${v}.`;
+  renderPw();
+  const pw = $(`#pw-list input[data-pw="${CSS.escape(v)}"]`); if (pw) pw.focus();
+}
+$('#btn-add-server').addEventListener('click', addServer);
+$('#add-server').addEventListener('keydown', e => { if (e.key === 'Enter') addServer(); });
 $('#pw-block').addEventListener('input', e => {
   $('#pw-block').classList.remove('flash');
   if (e.target.dataset.pw !== undefined) { pwBy[e.target.dataset.pw] = e.target.value; rows.forEach((_, i) => updateRow(i)); }
@@ -358,6 +397,10 @@ function prefixValue() {
   let p = $('#prefix').value.trim();
   try { localStorage.setItem('tmPrefix', p); } catch (e) {}
   return p && !p.endsWith('.') ? p + '.' : p;
+}
+function fullIp(v) {                       // "145" -> "10.0.0.145"; anything else is left alone
+  v = String(v).trim();
+  return /^\d{1,3}$/.test(v) ? prefixValue() + v : v;
 }
 function renderFound() {
   $('#found-wrap').hidden = found.length === 0;
@@ -400,7 +443,7 @@ $('#btn-addfound').addEventListener('click', () => {
 async function addByIp() {
   if (locked()) return;
   const raw = $('#add-ip').value.trim(), msg = $('#ip-msg'); if (!raw) return;
-  const ip = raw.includes('.') ? raw : prefixValue() + raw;
+  const ip = fullIp(raw);
   msg.className = 'muted busy'; msg.textContent = `Reading ${ip}...`;
   const res = await api('/api/read', {targets: [{ip, hdmi:1}, {ip, hdmi:2}]});
   if (res.error) { msg.className = 'muted bad'; msg.textContent = res.error; return; }
@@ -454,7 +497,7 @@ async function runPush() {
   const missing = serversNeedingPw().filter(s => !pwBy[s] && !noPw[s]);
   if (missing.length) {
     const blk = $('#pw-block'); blk.classList.add('flash'); blk.scrollIntoView({block:'center'});
-    const box = blk.querySelector('input[type=password]:not(:disabled)'); if (box) box.focus();
+    const box = blk.querySelector('#pw-list input[type=password]:not(:disabled)'); if (box) box.focus();
     alert(`Enter the Tournament Manager password for: ${missing.join(', ')}\n(or tick "This server has no password").`);
     return;
   }

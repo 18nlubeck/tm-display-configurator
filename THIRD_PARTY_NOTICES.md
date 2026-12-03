@@ -17,5 +17,6 @@ This list is provided for convenience and is not legal advice.
 Only `requests` is a direct dependency (see `requirements.txt`); the others are installed with it.
 Check each project's page for the current license text.
 
-"Tournament Manager", "VEX" and related names belong to their owners. This project is not affiliated with them
-and uses the names only to describe what it works with.
+"Tournament Manager", "VEX" and related names belong to their owners. This project is not affiliated with or
+endorsed by VEX Robotics, the REC Foundation or the Global Robotics and Science Foundation, and uses the names
+only to describe what it works with.

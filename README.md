@@ -4,7 +4,7 @@ Set up all your **Tournament Manager (TM) remote displays** (the Raspberry Pis) 
 let the app find your displays on the network, edit them in a table, and push the settings to every display
 in one click, instead of opening each Pi's web page by hand.
 
-> **Unofficial community tool.** Not affiliated with or endorsed by VEX Robotics or the REC Foundation.
+> **Unofficial community tool.** Not affiliated with or endorsed by VEX Robotics, the REC Foundation or the Global Robotics and Science Foundation.
 > It uses the settings page the display Pis already expose on your local network, and was built by observing
 > that page, so a future display software update could change how it works.
 > Always try it on a spare display before event day.
