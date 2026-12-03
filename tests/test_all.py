@@ -92,6 +92,29 @@ class PiTests(unittest.TestCase):
         self.assertEqual(now["framerate"], 30)           # untouched setting survives
         self.assertEqual(core.mismatches(payload, now), [])
 
+    def test_password_that_does_not_read_back_is_a_note_not_a_failure(self):
+        payload = core.build_payload(row(Name="Masked", Password="s3cret99"))
+        self.pi.configs[0]["pw"] = "********"
+        # the fake Pi stores what is posted, so make GET lie afterwards
+        real_get = core.requests.get
+        class Lying:
+            def __init__(self, r): self.r = r
+            def json(self):
+                d = self.r.json(); d["pw"] = "********"; return d
+        core.requests.get = lambda *a, **k: Lying(real_get(*a, **k))
+        try:
+            now = core.push(self.pi.address, 0, payload)          # must not raise
+        finally:
+            core.requests.get = real_get
+        self.assertEqual(now["displayname"], "Masked")
+        note = core.pw_note(payload, now)
+        self.assertIn("hides the password", note)
+        self.assertNotIn("s3cret99", note)
+        self.assertIsNone(core.pw_note(payload, {"pw": "S3CRET99"}))     # same password: no note
+        self.assertIn("number", core.pw_note({"pw": "00123456"}, {"pw": 123456}))
+        self.assertIn("does not report", core.pw_note({"pw": "abc"}, {"pw": ""}))
+        self.assertIn("characters", core.pw_note({"pw": "abcdef"}, {"pw": "abc"}))
+
     def test_read_and_row_export(self):
         core.push(self.pi.address, 0, core.build_payload(row(Name="Pit One", PitID="4")))
         cfg = core.read_config(self.pi.address, 0)

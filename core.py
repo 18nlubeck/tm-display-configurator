@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import requests
 
-__version__ = "1.3.2"
+__version__ = "1.3.4"
 
 # Display type numbers used by the Pi
 TYPES = {"audience": "1", "pit": "2", "field": "3"}
@@ -187,6 +187,27 @@ def mismatches(payload, current):
             if str(current.get(k)).lower() != str(v).lower()]
 
 
+def pw_note(payload, current):
+    """None if the password reads back the same. Otherwise a short plain-English note for the person
+    running the tool. It describes the difference without ever repeating the password."""
+    sent = str(payload.get("pw") or "")
+    if "pw" not in payload or str(current.get("pw")).lower() == sent.lower():
+        return None
+    got = current.get("pw")
+    if got is None:
+        return "the display does not report its password"
+    if isinstance(got, (int, float)) and not isinstance(got, bool):
+        return "the display sent it back as a number (leading zeros or long digits can change)"
+    got = str(got)
+    if got == "":
+        return "the display does not report its password"
+    if set(got) <= set("*\u2022"):
+        return "the display hides the password when read back"
+    if len(got) != len(sent):
+        return f"the display sent back {len(got)} characters but {len(sent)} were sent"
+    return "the display sent back a different value of the same length"
+
+
 def push(ip, idx, payload, attempts=ATTEMPTS, timeout=TIMEOUT):
     """POST the config, then read it back to confirm it stuck.
     Returns the config read back. Raises RuntimeError with a readable message."""
@@ -206,7 +227,8 @@ def push(ip, idx, payload, attempts=ATTEMPTS, timeout=TIMEOUT):
                               headers=headers, timeout=timeout)
             r.raise_for_status()
             now = requests.get(_url(ip, idx), timeout=timeout).json()
-            bad = mismatches(payload, now)
+            # The password is judged separately (pw_note): some displays never send it back in a comparable form.
+            bad = [k for k in mismatches(payload, now) if k != "pw"]
             if bad:
                 last = f"sent, but these did not match on read-back: {', '.join(bad)}"
             else:

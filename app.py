@@ -275,7 +275,8 @@ def api_push(data, server):
         core.check_ip(ip)
         idx = core.hdmi_index(row)
         payload = core.build_payload(row)
-        return {"ok": True, "config": core.push(ip, idx, payload)}
+        config = core.push(ip, idx, payload)
+        return {"ok": True, "config": config, "note": core.pw_note(payload, config)}
     except (ValueError, RuntimeError) as e:
         return {"ok": False, "error": str(e)}
 

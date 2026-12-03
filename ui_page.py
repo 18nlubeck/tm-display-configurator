@@ -72,6 +72,10 @@ PAGE = r"""<!doctype html>
   pre { background: #f3f4f7; padding: 8px; border-radius: 6px; margin: 4px 0; font-size: 12px; white-space: pre-wrap; }
   #pw-block { border: 1px solid #e3c36a; background: #fff8e1; border-radius: 8px; padding: 8px 12px; margin: 0 0 10px; }
   #pw-block.flash { border-color: var(--bad); background: #fdecea; }
+  .pwrow.need input[data-pw] { border-color: var(--bad); background: #fdecea; }
+  .bang { display: none; width: 20px; height: 20px; line-height: 20px; border-radius: 50%; background: var(--bad); color: #fff; font-weight: 700; text-align: center; }
+  .pwrow.need .bang { display: inline-block; }
+  #pw-warn { color: var(--bad); font-weight: 600; margin: 6px 0 0; }
   .pwrow { display: flex; align-items: center; gap: 10px; margin: 6px 0 2px; flex-wrap: wrap; }
   footer { text-align: center; color: #777; font-size: 12px; margin: 20px 0; }
   [hidden] { display: none !important; }
@@ -135,6 +139,7 @@ PAGE = r"""<!doctype html>
         <b>Tournament Manager password</b>
         <span class="muted">Required to send. Kept only in this page's memory: never saved, never put in downloads.</span>
       </div>
+      <div id="pw-warn" hidden></div>
       <div id="pw-list"></div>
       <div class="row" style="margin-top:6px">
         <input type="text" id="add-server" size="16" placeholder="Add server: 20 or 10.0.0.20">
@@ -211,7 +216,7 @@ const diffKeys = (payload, cur) => Object.keys(payload).filter(k => !same(cur[k]
 function blankRow(o) {
   return Object.assign({ip:'', hdmi:'1', name:'', type:'', fieldset:'', field:'', pit:'', server:'', password:'', overlay:false,
     keycolor:'#00ff00', selected:true, dirty:false, problem:null, payload:null, target:'', config:null, error:'', busy:'', pushed:false,
-    showDetails:false}, o || {});
+    showDetails:false, pwNote:''}, o || {});
 }
 function fromExport(x, config) {
   const t = TYPE_LIST.find(n => n.toLowerCase() === String(x.Type || '').trim().toLowerCase());
@@ -234,6 +239,8 @@ function effectivePw(r) { return r.password || pwBy[r.server.trim()] || ''; }
 function diffOf(r) {
   if (!r.payload || !r.config) return null;
   const p = Object.assign({}, r.payload);
+  const got = r.config.pw;
+  if (r.pwNote || got === '' || got === null || got === undefined || /^[*\u2022]+$/.test(String(got))) delete p.pw;   // this display doesn't report its password, so it can't be compared
   if (!p.pw) { const e = effectivePw(r); if (e) p.pw = e; else delete p.pw; }
   return diffKeys(p, r.config);
 }
@@ -244,6 +251,7 @@ function statusOf(r) {
   if (r.error) return [r.error, 'bad'];
   const d = diffOf(r);
   if (d) return d.length ? ['Will change: ' + d.map(k => LABELS[k] || k).join(', '), 'warn']
+                         : r.pushed && r.pwNote ? ['Done - verified. (The password can\'t be checked: ' + r.pwNote + '.)', 'ok']
                          : [r.pushed ? 'Done - verified' : 'Matches the display', 'ok'];
   return ['Not checked yet', 'gray'];
 }
@@ -301,7 +309,7 @@ function updateSummary() {
   $('#btn-push').textContent = n ? `Send settings to ${n} display${n === 1 ? '' : 's'}` : 'Send settings to displays';
   $('#btn-log').hidden = log.length === 0;
 }
-function refreshAll() { rows.forEach((_, i) => updateRow(i)); updateSummary(); renderPw(); }
+function refreshAll() { rows.forEach((_, i) => updateRow(i)); updateSummary(); renderPw(); updatePwWarning(); }
 
 /* ---------- validation (done by the app, so the rules match push.py) ---------- */
 let vTimer = null, vSeq = 0;
@@ -369,7 +377,7 @@ function onEdit(el, finished) {
   const v = el.type === 'checkbox' ? el.checked : el.value;
   if (r[k] === v) return;
   r[k] = v;
-  if (k === 'selected') { updateSummary(); renderPw(); return; }
+  if (k === 'selected') { updateSummary(); renderPw(); updatePwWarning(); return; }
   r.error = ''; r.pushed = false; r.dirty = true; runNote = '';
   updateRow(i); updateSummary(); scheduleValidate();
   if (k === 'server' && finished) { pwKey = null; renderPw(); }
@@ -404,6 +412,7 @@ function serversNeedingPw() {                 // selected rows that have no pass
   selectedIdx().forEach(i => { if (!rows[i].password) s.add(rows[i].server.trim()); });
   return [...s].filter(Boolean).sort();
 }
+const showPw = {};                             // which password boxes are showing their text
 const extraServers = [];                       // servers added by hand, before any row uses them
 function serversShown() {                      // every server used by a row, plus the ones added by hand
   return [...new Set(rows.filter(r => !isEmpty(r)).map(r => r.server.trim()).concat(extraServers).filter(Boolean))].sort();
@@ -413,15 +422,27 @@ function rowsDifferFrom(s) { return rows.some(r => !isEmpty(r) && r.server.trim(
 function renderPw() {
   const servers = serversShown(), list = $('#pw-list');
   const key = servers.map(s => s + (rowsDifferFrom(s) ? '*' : '') + (serverInUse(s) ? '' : '-')).join('|');
-  if (key === pwKey) return;
+  if (key === pwKey) { updatePwWarning(); return; }
   pwKey = key;
-  $('#pw-block').classList.remove('flash');
-  list.innerHTML = servers.length ? servers.map(s => `<div class="pwrow"><span>TM server <b>${esc(s)}</b></span>` +
-      `<input type="password" data-pw="${esc(s)}" value="${esc(pwBy[s] || '')}" placeholder="TM password" ${noPw[s] ? 'disabled' : ''}>` +
+  list.innerHTML = servers.length ? servers.map(s => `<div class="pwrow" data-server="${esc(s)}"><span class="bang" title="A password is needed">!</span><span>TM server <b>${esc(s)}</b></span>` +
+      `<input type="${showPw[s] ? 'text' : 'password'}" data-pw="${esc(s)}" value="${esc(pwBy[s] || '')}" placeholder="TM password" autocomplete="new-password" ${noPw[s] ? 'disabled' : ''}>` +
+      `<label><input type="checkbox" data-show="${esc(s)}" ${showPw[s] ? 'checked' : ''}> Show</label>` +
       `<label><input type="checkbox" data-nopw="${esc(s)}" ${noPw[s] ? 'checked' : ''}> This server has no password</label>` +
       (rowsDifferFrom(s) ? `<button class="link" data-useall="${esc(s)}">Use for all displays</button>` : '') +
       (serverInUse(s) ? '' : `<button class="link" data-rmserver="${esc(s)}" title="No display uses this server">Remove</button>`) + `</div>`).join('')
     : '<div class="muted" style="margin-top:4px">No server yet. Type one in the Server column below, or add one here.</div>';
+  updatePwWarning();
+}
+function missingPw() { return serversNeedingPw().filter(s => !pwBy[s] && !noPw[s]); }
+function updatePwWarning() {
+  const miss = missingPw(), warn = $('#pw-warn');
+  document.querySelectorAll('#pw-list .pwrow').forEach(el => el.classList.toggle('need', miss.includes(el.dataset.server)));
+  $('#pw-block').classList.toggle('flash', miss.length > 0);
+  warn.hidden = miss.length === 0;
+  warn.textContent = miss.length ? `Enter the password for ${miss.join(', ')} (or tick "This server has no password") to turn on Send.` : '';
+  const push = $('#btn-push');
+  push.disabled = working || miss.length > 0;
+  push.title = miss.length ? 'Enter the Tournament Manager password first.' : "Writes the table's settings to the ticked displays.";
 }
 function removeServer(s) {
   const k = extraServers.indexOf(s); if (k >= 0) extraServers.splice(k, 1);
@@ -453,13 +474,15 @@ function addServer() {
 $('#btn-add-server').addEventListener('click', addServer);
 $('#add-server').addEventListener('keydown', e => { if (e.key === 'Enter') addServer(); });
 $('#pw-block').addEventListener('input', e => {
-  $('#pw-block').classList.remove('flash');
-  if (e.target.dataset.pw !== undefined) { pwBy[e.target.dataset.pw] = e.target.value; rows.forEach((_, i) => updateRow(i)); }
+  if (e.target.dataset.pw !== undefined) { pwBy[e.target.dataset.pw] = e.target.value; rows.forEach((_, i) => updateRow(i)); updatePwWarning(); }
 });
 $('#pw-block').addEventListener('change', e => {
+  const sh = e.target.dataset.show;
+  if (sh !== undefined) { showPw[sh] = e.target.checked; const b = $(`#pw-block input[data-pw="${CSS.escape(sh)}"]`); if (b) b.type = e.target.checked ? 'text' : 'password'; return; }
   const s = e.target.dataset.nopw; if (s === undefined) return;
-  noPw[s] = e.target.checked; $('#pw-block').classList.remove('flash');
+  noPw[s] = e.target.checked;
   const box = $(`#pw-block input[data-pw="${CSS.escape(s)}"]`); if (box) box.disabled = e.target.checked;
+  updatePwWarning();
 });
 
 /* ---------- adding displays: CSV ---------- */
@@ -575,7 +598,7 @@ async function pushOne(i) {
   const res = await api('/api/push', {row: toExport(r), password: pwBy[s] || '', no_password: !!noPw[s]});
   r.busy = '';
   const stamp = new Date().toLocaleString();
-  if (res.ok) { r.config = res.config; r.pushed = true; r.dirty = false; log.push([stamp, r.ip.trim(), r.hdmi, r.name, 'OK', '']); }
+  if (res.ok) { r.config = res.config; r.pwNote = res.note || ''; r.pushed = true; r.dirty = false; log.push([stamp, r.ip.trim(), r.hdmi, r.name, 'OK', '']); }
   else { const m = res.error || 'unknown error'; r.error = 'Failed: ' + m; log.push([stamp, r.ip.trim(), r.hdmi, r.name, 'FAIL', m]); }
   updateRow(i);
 }
@@ -585,8 +608,8 @@ async function runPush() {
   if (!idx.length) { alert('Tick at least one display first.'); return; }
   const missing = serversNeedingPw().filter(s => !pwBy[s] && !noPw[s]);
   if (missing.length) {
-    const blk = $('#pw-block'); blk.classList.add('flash'); blk.scrollIntoView({block:'center'});
-    const box = blk.querySelector('#pw-list input[type=password]:not(:disabled)'); if (box) box.focus();
+    const blk = $('#pw-block'); blk.scrollIntoView({block:'center'});
+    const box = blk.querySelector('#pw-list input[data-pw]:not(:disabled)'); if (box) box.focus();
     alert(`Enter the Tournament Manager password for: ${missing.join(', ')}\n(or tick "This server has no password").`);
     return;
   }
