@@ -26,10 +26,10 @@ jobs:
         run: python -m unittest discover tests -v
 
       - name: Build the app (no console window)
-        run: pyinstaller --onefile --noconsole --name TMDisplayConfigurator app.py
+        run: pyinstaller --onefile --noconsole --icon assets/icon.ico --name TMDisplayConfigurator app.py
 
       - name: Build a debug copy (shows a console window, for troubleshooting)
-        run: pyinstaller --onefile --console --name TMDisplayConfigurator-debug app.py
+        run: pyinstaller --onefile --console --icon assets/icon.ico --name TMDisplayConfigurator-debug app.py
 
       - name: Keep a copy of the build (Actions tab > this run > Artifacts)
         uses: actions/upload-artifact@v6
