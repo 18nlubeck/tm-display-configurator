@@ -15,7 +15,7 @@ PAGE = r"""<!doctype html>
   header h1 { font-size: 18px; margin: 0; font-weight: 600; }
   header .ver { opacity: .7; font-size: 12px; }
   .spacer { flex: 1; }
-  main { max-width: 1500px; margin: 18px auto; padding: 0 24px; }
+  main { max-width: 1700px; margin: 14px auto; padding: 0 16px; }
   .card { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 16px; margin-bottom: 14px; }
   h2 { font-size: 16px; margin: 0 0 10px; color: var(--navy); }
   h3 { font-size: 14px; margin: 0 0 6px; }
@@ -40,17 +40,39 @@ PAGE = r"""<!doctype html>
   table { border-collapse: collapse; width: 100%; }
   th { text-align: left; background: #eef1f6; font-weight: 600; white-space: nowrap; }
   td, th { padding: 5px 6px; border-bottom: 1px solid var(--line); vertical-align: middle; }
-  table.edit input.ip { width: 125px; } table.edit input.name { width: 150px; } table.edit input.num { width: 64px; }
-  table.edit td.n { color: #888; text-align: right; }
-  table.edit td.c { text-align: center; }
-  td.cur { min-width: 190px; font-size: 13px; }
-  td.status { min-width: 180px; font-weight: 600; }
+  table.edit { font-size: 13px; }
+  table.edit th { font-size: 12px; white-space: normal; vertical-align: bottom; }
+  table.edit td, table.edit th { padding: 4px 3px; }
+  table.edit input.ip { width: 112px; } table.edit input.name { width: 140px; } table.edit input.num { width: 52px; }
+  table.edit select { max-width: 96px; }
+  table.edit td.n { color: #888; text-align: right; width: 22px; }
+  table.edit td.c { text-align: center; white-space: nowrap; }
+  table.edit td.ov input[type=color] { width: 26px; height: 22px; margin-left: 4px; vertical-align: middle; }
+  td.status { min-width: 190px; }
+  td.status .st { font-weight: 600; }
+  td.status .cur { font-size: 12px; color: #666; }
+  td.status .link { font-size: 12px; padding: 0; }
+  button.del { border: 0; background: none; color: #999; padding: 2px 6px; font-size: 14px; }
+  button.del:hover:not(:disabled) { background: #fdecea; color: var(--bad); }
+  tr.empty button.del, tr.empty .link, tr.empty input[data-k=selected], tr.empty input[data-k=overlay], tr.empty input[type=color] { visibility: hidden; }
+  tr.empty td.n { visibility: hidden; }
+  tr.empty input, tr.empty select { background: #fafbfc; }
+  th.sort { cursor: pointer; user-select: none; } th.sort:hover { background: #e2e7f0; }
+  th.sort .arrow { color: var(--navy); font-size: 11px; }
+  .tabs { display: flex; gap: 4px; margin-left: 8px; }
+  .tab { border-radius: 16px; padding: 4px 14px; }
+  .tab.on { background: var(--navy); color: #fff; border-color: var(--navy); }
+  .tab.on:hover:not(:disabled) { background: var(--navy); }
+  .panel { min-height: 54px; }
+  .found-scroll { max-height: 170px; overflow: auto; margin-top: 8px; }
+  .bar { margin: 4px 0 8px; }
+  .hint { color: #666; font-size: 12px; margin: 0 0 8px; }
   .scroll { overflow-x: auto; }
   .ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); } .busy { color: #555; font-style: italic; } .gray { color: #777; font-weight: 400; }
   pre { background: #f3f4f7; padding: 8px; border-radius: 6px; margin: 4px 0; font-size: 12px; white-space: pre-wrap; }
-  #pw-block { border: 1px solid #e3c36a; background: #fff8e1; border-radius: 8px; padding: 10px 12px; margin: 0 0 12px; }
+  #pw-block { border: 1px solid #e3c36a; background: #fff8e1; border-radius: 8px; padding: 8px 12px; margin: 0 0 10px; }
   #pw-block.flash { border-color: var(--bad); background: #fdecea; }
-  .pwrow { display: flex; align-items: center; gap: 10px; margin: 6px 0; flex-wrap: wrap; }
+  .pwrow { display: flex; align-items: center; gap: 10px; margin: 6px 0 2px; flex-wrap: wrap; }
   footer { text-align: center; color: #777; font-size: 12px; margin: 20px 0; }
   [hidden] { display: none !important; }
 </style>
@@ -65,77 +87,85 @@ PAGE = r"""<!doctype html>
 <main>
 
   <div class="card">
-    <h2>1. Add displays</h2>
-    <div class="row">
+    <div class="row" style="margin-bottom:8px">
+      <h2 style="margin:0">1. Add displays</h2>
+      <div class="tabs">
+        <button class="tab on" data-tab="net">From the network</button>
+        <button class="tab" data-tab="ip">By IP address</button>
+        <button class="tab" data-tab="csv">From a CSV file</button>
+      </div>
+      <span class="spacer"></span>
       <label>Network prefix <input type="text" id="prefix" value="10.0.0." size="11"></label>
-      <label>Addresses <input type="text" id="from" value="1" size="3"> to <input type="text" id="to" value="254" size="3"></label>
       <span class="muted" id="detected"></span>
     </div>
-    <div class="grid3">
-      <div class="box">
-        <h3>From a CSV file</h3>
-        <div id="drop" class="drop">
-          <p>Choose the sheet's Export CSV or drop it here</p>
-          <input type="file" id="file" accept=".csv,text/csv">
-        </div>
-        <p class="muted" id="csv-msg"></p>
+
+    <div class="panel" data-panel="net">
+      <div class="row">
+        <button id="btn-scan" class="primary">Search</button>
+        <label>Addresses <input type="text" id="from" value="1" size="3"> to <input type="text" id="to" value="254" size="3"></label>
+        <span class="muted">Looks for displays on the network above. No sheet needed.</span>
+        <span class="muted" id="scan-msg"></span>
       </div>
-      <div class="box">
-        <h3>From the network</h3>
-        <p class="muted">Looks for displays on the network above. No sheet needed.</p>
-        <div class="row"><button id="btn-scan" class="primary">Search</button></div>
-        <p class="muted" id="scan-msg"></p>
-        <div id="found-wrap" hidden>
-          <div class="scroll"><table><thead><tr><th></th><th>IP</th><th>HDMI</th><th>Display Name</th><th>Type</th><th></th></tr></thead>
-            <tbody id="found-body"></tbody></table></div>
-          <div class="row" style="margin-top:8px"><button id="btn-addfound">Add selected to the table</button></div>
-        </div>
+      <div id="found-wrap" hidden>
+        <div class="found-scroll"><table><thead><tr><th></th><th>IP</th><th>HDMI</th><th>Display Name</th><th>Type</th><th></th></tr></thead>
+          <tbody id="found-body"></tbody></table></div>
+        <div class="row" style="margin-top:8px"><button id="btn-addfound">Add selected to the table</button></div>
       </div>
-      <div class="box">
-        <h3>By IP address</h3>
-        <p class="muted">Reads the display and adds it to the table. A last number on its own uses the prefix above (this works in the table's IP and Server cells too).</p>
-        <div class="row"><input type="text" id="add-ip" size="16" placeholder="145 or 10.0.0.145"><button id="btn-addip">Add</button></div>
-        <p class="muted" id="ip-msg"></p>
+    </div>
+
+    <div class="panel" data-panel="ip" hidden>
+      <div class="row"><input type="text" id="add-ip" size="16" placeholder="145 or 10.0.0.145"><button id="btn-addip">Add</button>
+        <span class="muted">Reads the display and adds it to the table. A last number on its own uses the prefix above.</span>
+        <span class="muted" id="ip-msg"></span></div>
+    </div>
+
+    <div class="panel" data-panel="csv" hidden>
+      <div class="row">
+        <div id="drop" class="drop" style="padding:8px 14px">Choose the sheet's Export CSV or drop it here &nbsp;<input type="file" id="file" accept=".csv,text/csv"></div>
+        <span class="muted" id="csv-msg"></span>
       </div>
     </div>
   </div>
 
   <div class="card">
-    <h2>2. Review, edit and push</h2>
-    <div class="row" style="margin-bottom:10px">
+    <h2>2. Review, edit and send</h2>
+
+    <div id="pw-block">
+      <div class="row">
+        <b>Tournament Manager password</b>
+        <span class="muted">Required to send. Kept only in this page's memory: never saved, never put in downloads.</span>
+      </div>
+      <div id="pw-list"></div>
+      <div class="row" style="margin-top:6px">
+        <input type="text" id="add-server" size="16" placeholder="Add server: 20 or 10.0.0.20">
+        <button id="btn-add-server">Add server</button><span class="muted" id="server-msg"></span>
+      </div>
+    </div>
+
+    <div class="row bar">
       <span id="summary"></span>
       <span class="spacer"></span>
-      <button id="btn-blank">Add blank row</button>
-      <button id="btn-clear">Clear table</button>
-      <button id="btn-savecsv">Save table as CSV</button>
-      <button id="btn-check">Check selected</button>
-      <button id="btn-push" class="primary">Push selected</button>
-      <button id="btn-log" disabled>Save push results</button>
+      <button class="link" id="btn-savecsv">Save table as CSV</button>
+      <button class="link" id="btn-clear">Clear table</button>
+      <button class="link" id="btn-log" hidden>Download results</button>
+      <button id="btn-check" title="Reads the ticked displays and shows what would change. Changes nothing.">Check displays</button>
+      <button id="btn-push" class="primary" title="Writes the table's settings to the ticked displays.">Send settings to displays</button>
     </div>
-    <div class="row" style="margin-bottom:10px">
-      <label>TM server for all displays <input type="text" id="bulk-server" size="16" placeholder="20 or 10.0.0.20"></label>
-      <button id="btn-bulk-server">Apply to all rows</button>
-      <span class="muted" id="bulk-msg"></span>
-    </div>
-    <div id="pw-block">
-      <div><b>Tournament Manager password.</b> It is required to push. Enter it once per server. It is kept only in this page's memory: never saved, and never put in downloads.</div>
-      <div class="row" style="margin-top:8px"><label>Add another server <input type="text" id="add-server" size="16" placeholder="20 or 10.0.0.20"></label>
-        <button id="btn-add-server">Add server</button><span class="muted" id="server-msg"></span></div>
-      <div id="pw-list"></div>
-    </div>
+    <p class="hint"><b>Check displays</b> reads the ticked rows and shows what would change. It changes nothing.
+      <b>Send settings</b> writes the table's values to those displays. Type in the empty row at the bottom to add a display. Click a column heading to sort the rows.</p>
+
     <div class="scroll">
       <table class="edit">
         <thead><tr>
-          <th><input type="checkbox" id="selall" checked title="Select all"></th>
-          <th>#</th><th>IP</th><th>HDMI</th><th>Display Name</th><th>Type</th>
-          <th>Field Set ID</th><th>Field ID</th><th>Pit Display ID</th><th>Server</th><th>Overlay</th><th>Key Color</th>
-          <th>On the display now</th><th>Status</th><th></th>
+          <th></th><th><input type="checkbox" id="selall" checked title="Tick or untick every row"></th>
+          <th>#</th><th class="sort" data-sort="ip">IP</th><th class="sort" data-sort="hdmi">HDMI</th><th class="sort" data-sort="name">Display Name</th><th class="sort" data-sort="type">Type</th>
+          <th class="sort" data-sort="fieldset">Field Set ID</th><th class="sort" data-sort="field">Field ID</th><th class="sort" data-sort="pit">Pit Display ID</th><th class="sort" data-sort="server">Server</th><th>Overlay &amp; key color</th>
+          <th class="sort" data-sort="status">Status</th>
         </tr></thead>
         <tbody id="tbody"></tbody>
       </table>
     </div>
-    <p class="muted">Every cell can be edited. Grey cells don't apply to the chosen Type. "Check selected" reads each display and
-      compares it with the table; nothing is changed on a display until you click "Push selected".</p>
+    <p class="muted">Every cell can be edited. Grey cells don't apply to the chosen Type. Nothing is changed on a display until you click "Send settings".</p>
   </div>
 </main>
 <footer>Runs only on this computer. Closing this window quits the app.</footer>
@@ -191,6 +221,12 @@ function fromExport(x, config) {
 }
 const toExport = r => ({IP:r.ip.trim(), HDMI:String(r.hdmi), Name:r.name, Type:r.type, FieldSet:String(r.fieldset), Field:String(r.field),
   PitID:String(r.pit), Server:r.server, Password:r.password, Overlay:r.overlay ? 'true' : 'false', KeyColor:r.keycolor});
+const isEmpty = r => !(String(r.ip).trim() || String(r.name).trim() || r.type || String(r.fieldset).trim() || String(r.field).trim() || String(r.pit).trim());
+function newRow() {                          // the empty row kept at the bottom; it copies the server of the row above
+  const last = [...rows].reverse().find(r => !isEmpty(r));
+  return blankRow({server: last ? last.server : (extraServers[0] || ''), password: last ? last.password : ''});
+}
+function ensureTrailing() { rows = rows.filter(r => !isEmpty(r)); rows.push(newRow()); }
 const exists = (ip, hdmi) => rows.some(r => r.ip.trim() === ip && String(r.hdmi) === String(hdmi));
 
 /* ---------- status wording (one place, used everywhere) ---------- */
@@ -202,6 +238,7 @@ function diffOf(r) {
   return diffKeys(p, r.config);
 }
 function statusOf(r) {
+  if (isEmpty(r)) return ['', 'gray'];
   if (r.busy) return [r.busy, 'busy'];
   if (r.problem) return ['Fix: ' + r.problem, 'bad'];
   if (r.error) return [r.error, 'bad'];
@@ -220,8 +257,9 @@ function sel(key, options, value, blank) {
 }
 function rowHtml(r, i) {
   const t = k => `value="${esc(r[k])}"`;
-  return `<tr data-row="${i}">` +
-    `<td><input type="checkbox" data-k="selected"></td><td class="n">${i + 1}</td>` +
+  return `<tr data-row="${i}"${isEmpty(r) ? ' class="empty"' : ''}>` +
+    `<td class="x"><button class="del" data-act="del" title="Remove this row" aria-label="Remove this row">&#10005;</button></td>` +
+    `<td class="c"><input type="checkbox" data-k="selected" title="Include this row"></td><td class="n">${i + 1}</td>` +
     `<td><input type="text" class="ip" data-k="ip" ${t('ip')} placeholder="10.0.0.145"></td>` +
     `<td>${sel('hdmi', ['1', '2'], String(r.hdmi))}</td>` +
     `<td><input type="text" class="name" data-k="name" ${t('name')}></td>` +
@@ -230,21 +268,14 @@ function rowHtml(r, i) {
     `<td><input type="text" class="num" data-k="field" ${t('field')}></td>` +
     `<td><input type="text" class="num" data-k="pit" ${t('pit')}></td>` +
     `<td><input type="text" class="ip" data-k="server" ${t('server')} placeholder="10.0.0.20"></td>` +
-    `<td class="c"><input type="checkbox" data-k="overlay"></td>` +
-    `<td><input type="color" data-k="keycolor" ${t('keycolor')}></td>` +
-    `<td class="cur"></td><td class="status"></td>` +
-    `<td><button class="link" data-act="details">${r.showDetails ? 'Hide details' : 'Details'}</button>` +
-    `<button class="link" data-act="del">Remove</button></td></tr>`;
+    `<td class="c ov"><input type="checkbox" data-k="overlay" title="Overlay on"><input type="color" data-k="keycolor" ${t('keycolor')} title="Key color"></td>` +
+    `<td class="status"><div class="st"></div><div class="cur"></div><button class="link" data-act="details">${r.showDetails ? 'Hide details' : 'Details'}</button></td></tr>`;
 }
 function buildTable() {
-  const tb = $('#tbody');
-  if (!rows.length) {
-    tb.innerHTML = '<tr><td colspan="15" class="muted" style="padding:14px">No displays yet. Add some above, or use "Add blank row".</td></tr>';
-  } else {
-    tb.innerHTML = rows.map((r, i) => rowHtml(r, i) + (r.showDetails && r.payload
-      ? `<tr><td></td><td></td><td colspan="13"><div class="muted">Will send to http://${esc(r.ip.trim())}/api/config/${parseInt(r.hdmi, 10) - 1}</div>` +
-        `<pre>${esc(JSON.stringify(Object.assign({}, r.payload, {pw: r.payload.pw ? '********' : (effectivePw(r) ? '********' : '')}), null, 2))}</pre></td></tr>` : '')).join('');
-  }
+  ensureTrailing();
+  $('#tbody').innerHTML = rows.map((r, i) => rowHtml(r, i) + (r.showDetails && r.payload
+    ? `<tr><td></td><td></td><td></td><td colspan="10"><div class="muted">Will send to http://${esc(r.ip.trim())}/api/config/${parseInt(r.hdmi, 10) - 1}</div>` +
+      `<pre>${esc(JSON.stringify(Object.assign({}, r.payload, {pw: r.payload.pw ? '********' : (effectivePw(r) ? '********' : '')}), null, 2))}</pre></td></tr>` : '')).join('');
   refreshAll();
 }
 function updateRow(i) {
@@ -255,17 +286,20 @@ function updateRow(i) {
   q('keycolor').disabled = !r.overlay;
   q('overlay').checked = r.overlay;
   q('selected').checked = r.selected && !r.problem; q('selected').disabled = !!r.problem;
+  tr.classList.toggle('empty', isEmpty(r));
   const [text, cls] = statusOf(r);
-  const st = tr.querySelector('.status'); st.textContent = text; st.className = 'status ' + cls;
-  tr.querySelector('.cur').textContent = r.config ? describeCur(r.config) : '';
+  const st = tr.querySelector('.st'); st.textContent = text; st.className = 'st ' + cls;
+  tr.querySelector('.cur').textContent = r.config && !isEmpty(r) ? 'On the display: ' + describeCur(r.config) : '';
 }
-function selectedIdx() { return rows.map((r, i) => (r.selected && !r.problem) ? i : -1).filter(i => i >= 0); }
+function selectedIdx() { return rows.map((r, i) => (r.selected && !r.problem && !isEmpty(r)) ? i : -1).filter(i => i >= 0); }
 function updateSummary() {
-  const bad = rows.filter(r => r.problem).length;
-  $('#summary').textContent = rows.length
-    ? `${rows.length} display(s): ${rows.length - bad} ready` + (bad ? `, ${bad} need fixing` : '') + `, ${selectedIdx().length} selected` + (runNote ? ' - ' + runNote : '')
-    : '';
-  $('#btn-log').disabled = log.length === 0;
+  const data = rows.filter(r => !isEmpty(r)), bad = data.filter(r => r.problem).length, n = selectedIdx().length;
+  $('#summary').textContent = data.length
+    ? `${data.length} display(s): ${data.length - bad} ready` + (bad ? `, ${bad} need fixing` : '') + `, ${n} ticked` + (runNote ? ' - ' + runNote : '')
+    : 'No displays yet.';
+  $('#btn-check').textContent = n ? `Check ${n} display${n === 1 ? '' : 's'}` : 'Check displays';
+  $('#btn-push').textContent = n ? `Send settings to ${n} display${n === 1 ? '' : 's'}` : 'Send settings to displays';
+  $('#btn-log').hidden = log.length === 0;
 }
 function refreshAll() { rows.forEach((_, i) => updateRow(i)); updateSummary(); renderPw(); }
 
@@ -275,13 +309,57 @@ function scheduleValidate() { clearTimeout(vTimer); vTimer = setTimeout(validate
 async function validateNow() {
   clearTimeout(vTimer);
   const seq = ++vSeq;
-  if (!rows.length) { refreshAll(); return; }
-  const res = await api('/api/validate', {rows: rows.map(toExport)});
+  rows.forEach(r => { if (isEmpty(r)) { r.problem = null; r.payload = null; } });
+  const idx = rows.map((r, i) => isEmpty(r) ? -1 : i).filter(i => i >= 0);
+  if (!idx.length) { refreshAll(); return; }
+  const res = await api('/api/validate', {rows: idx.map(i => toExport(rows[i]))});
   if (seq !== vSeq) return;                                              // a newer edit is already being checked
-  if (res.error) { rows.forEach(r => { r.problem = res.error; }); refreshAll(); return; }
-  res.results.forEach((x, i) => { rows[i].problem = x.problem; rows[i].payload = x.payload; rows[i].target = x.target || ''; });
+  if (res.error) { idx.forEach(i => { rows[i].problem = res.error; }); refreshAll(); return; }
+  res.results.forEach((x, k) => { const r = rows[idx[k]]; if (r) { r.problem = x.problem; r.payload = x.payload; r.target = x.target || ''; } });
   refreshAll();
 }
+
+/* ---------- sorting: click a column heading ---------- */
+let sortKey = '', sortDir = 1;
+const ipKey = v => { const m = String(v).trim().match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)(?::(\d+))?$/); return m ? m.slice(1, 6).map(x => +(x || 0)) : null; };
+const numKey = v => { const t = String(v).trim(); return t !== '' && !isNaN(t) ? +t : null; };
+function sortValue(r, key) {                    // null = blank, always sorted to the bottom
+  switch (key) {
+    case 'ip': case 'server': return ipKey(r[key]) || (String(r[key]).trim() ? String(r[key]).trim().toLowerCase() : null);
+    case 'hdmi': case 'fieldset': case 'field': case 'pit': return numKey(r[key]);
+    case 'type': { const n = TYPE_LIST.indexOf(r.type); return n < 0 ? null : n; }
+    case 'status': return statusOf(r)[0].toLowerCase() || null;
+    default: return String(r[key]).trim() ? String(r[key]).trim() : null;
+  }
+}
+function compareValues(a, b) {
+  if (Array.isArray(a) && Array.isArray(b)) { for (let i = 0; i < 5; i++) { if (a[i] !== b[i]) return a[i] - b[i]; } return 0; }
+  if (Array.isArray(a)) return -1;
+  if (Array.isArray(b)) return 1;
+  if (typeof a === 'number' && typeof b === 'number') return a - b;
+  return String(a).localeCompare(String(b), undefined, {numeric: true, sensitivity: 'base'});
+}
+function sortRows(key) {
+  if (locked()) return;
+  sortDir = (sortKey === key) ? -sortDir : 1; sortKey = key;
+  const data = rows.filter(r => !isEmpty(r));
+  const dec = data.map((r, i) => ({r, i, v: sortValue(r, key)}));
+  dec.sort((x, y) => {
+    if (x.v === null || y.v === null) return x.v === y.v ? x.i - y.i : (x.v === null ? 1 : -1);   // blanks last either way
+    return (compareValues(x.v, y.v) * sortDir) || x.i - y.i;
+  });
+  rows = dec.map(d => d.r);
+  buildTable();
+}
+function markSort() {
+  document.querySelectorAll('th.sort').forEach(th => {
+    const old = th.querySelector('.arrow'); if (old) old.remove();
+    if (th.dataset.sort === sortKey) th.insertAdjacentHTML('beforeend', ` <span class="arrow">${sortDir > 0 ? '&#9650;' : '&#9660;'}</span>`);
+  });
+}
+document.querySelector('table.edit thead').addEventListener('click', e => {
+  const th = e.target.closest('th.sort'); if (th) { sortRows(th.dataset.sort); markSort(); }
+});
 
 /* ---------- editing ---------- */
 function onEdit(el, finished) {
@@ -294,7 +372,13 @@ function onEdit(el, finished) {
   if (k === 'selected') { updateSummary(); renderPw(); return; }
   r.error = ''; r.pushed = false; r.dirty = true; runNote = '';
   updateRow(i); updateSummary(); scheduleValidate();
-  if (k === 'server' && finished) renderPw();
+  if (k === 'server' && finished) { pwKey = null; renderPw(); }
+  if (!isEmpty(rows[rows.length - 1])) {                  // the empty row was just used: add a fresh one below it
+    rows.push(newRow());
+    const j = rows.length - 1;
+    $('#tbody').insertAdjacentHTML('beforeend', rowHtml(rows[j], j));
+    updateRow(j); updateSummary();
+  }
 }
 $('#tbody').addEventListener('input', e => onEdit(e.target));
 $('#tbody').addEventListener('change', e => onEdit(e.target, true));
@@ -305,31 +389,12 @@ $('#tbody').addEventListener('click', e => {
   if (act === 'del') { if (locked()) return; rows.splice(i, 1); buildTable(); validateNow(); }
 });
 $('#selall').addEventListener('change', e => { rows.forEach(r => { r.selected = e.target.checked; }); refreshAll(); });
-function applyServer() {
-  if (locked()) return;
-  const box = $('#bulk-server'), msg = $('#bulk-msg'), v = fullIp(box.value);
-  if (!v) { msg.className = 'muted bad'; msg.textContent = 'Type the server address first.'; return; }
-  if (!rows.length) { msg.className = 'muted bad'; msg.textContent = 'There are no rows yet.'; return; }
-  box.value = v;
-  rows.forEach(r => { if (r.server !== v) { r.server = v; r.error = ''; r.pushed = false; r.dirty = true; } });
-  document.querySelectorAll('#tbody [data-k="server"]').forEach(el => { el.value = v; });
-  msg.className = 'muted ok'; msg.textContent = `Server set to ${v} on ${rows.length} row(s).`;
-  runNote = ''; refreshAll(); scheduleValidate();
-}
-$('#btn-bulk-server').addEventListener('click', applyServer);
-$('#bulk-server').addEventListener('keydown', e => { if (e.key === 'Enter') applyServer(); });
-$('#btn-blank').addEventListener('click', () => {
-  const last = rows[rows.length - 1];
-  rows.push(blankRow({server: last ? last.server : '', password: last ? last.password : '', dirty: true}));
-  buildTable(); validateNow();
-  const ip = $(`#tbody tr[data-row="${rows.length - 1}"] [data-k="ip"]`); if (ip) ip.focus();
-});
 $('#btn-clear').addEventListener('click', () => {
-  if (rows.length && confirm('Remove every display from the table?')) { rows = []; runNote = ''; buildTable(); }
+  if (rows.some(r => !isEmpty(r)) && confirm('Remove every display from the table?')) { rows = []; runNote = ''; buildTable(); }
 });
 $('#btn-savecsv').addEventListener('click', () => {
   const cols = ['IP','HDMI','Name','Type','FieldSet','Field','PitID','Server','Password','Overlay','KeyColor'];
-  download('displays.csv', [cols, ...rows.map(r => { const x = toExport(r); x.Password = ''; return cols.map(c => x[c]); })]);
+  download('displays.csv', [cols, ...rows.filter(r => !isEmpty(r)).map(r => { const x = toExport(r); x.Password = ''; return cols.map(c => x[c]); })]);
 });
 
 /* ---------- Tournament Manager password prompt ---------- */
@@ -340,24 +405,47 @@ function serversNeedingPw() {                 // selected rows that have no pass
   return [...s].filter(Boolean).sort();
 }
 const extraServers = [];                       // servers added by hand, before any row uses them
-function serversShown() {                      // every server in the table plus the ones added by hand
-  return [...new Set(rows.map(r => r.server.trim()).concat(extraServers).filter(Boolean))].sort();
+function serversShown() {                      // every server used by a row, plus the ones added by hand
+  return [...new Set(rows.filter(r => !isEmpty(r)).map(r => r.server.trim()).concat(extraServers).filter(Boolean))].sort();
 }
+const serverInUse = s => rows.some(r => !isEmpty(r) && r.server.trim() === s);
+function rowsDifferFrom(s) { return rows.some(r => !isEmpty(r) && r.server.trim() !== s); }
 function renderPw() {
-  const servers = serversShown(), key = servers.join('|'), list = $('#pw-list');
+  const servers = serversShown(), list = $('#pw-list');
+  const key = servers.map(s => s + (rowsDifferFrom(s) ? '*' : '') + (serverInUse(s) ? '' : '-')).join('|');
   if (key === pwKey) return;
   pwKey = key;
   $('#pw-block').classList.remove('flash');
   list.innerHTML = servers.length ? servers.map(s => `<div class="pwrow"><span>TM server <b>${esc(s)}</b></span>` +
       `<input type="password" data-pw="${esc(s)}" value="${esc(pwBy[s] || '')}" placeholder="TM password" ${noPw[s] ? 'disabled' : ''}>` +
-      `<label><input type="checkbox" data-nopw="${esc(s)}" ${noPw[s] ? 'checked' : ''}> This server has no password</label></div>`).join('')
-    : '<div class="muted" style="margin-top:6px">No servers yet. Add one above, or set it in the table.</div>';
+      `<label><input type="checkbox" data-nopw="${esc(s)}" ${noPw[s] ? 'checked' : ''}> This server has no password</label>` +
+      (rowsDifferFrom(s) ? `<button class="link" data-useall="${esc(s)}">Use for all displays</button>` : '') +
+      (serverInUse(s) ? '' : `<button class="link" data-rmserver="${esc(s)}" title="No display uses this server">Remove</button>`) + `</div>`).join('')
+    : '<div class="muted" style="margin-top:4px">No server yet. Type one in the Server column below, or add one here.</div>';
 }
+function removeServer(s) {
+  const k = extraServers.indexOf(s); if (k >= 0) extraServers.splice(k, 1);
+  delete pwBy[s]; delete noPw[s];
+  pwKey = null; renderPw();
+}
+function useServerForAll(s) {
+  if (locked()) return;
+  rows.forEach(r => { if (r.server.trim() !== s) { r.server = s; r.error = ''; r.pushed = false; if (!isEmpty(r)) r.dirty = true; } });
+  document.querySelectorAll('#tbody [data-k="server"]').forEach(el => { el.value = s; });
+  runNote = ''; refreshAll(); scheduleValidate();
+}
+$('#pw-block').addEventListener('click', e => {
+  if (e.target.dataset.useall !== undefined) useServerForAll(e.target.dataset.useall);
+  if (e.target.dataset.rmserver !== undefined) removeServer(e.target.dataset.rmserver);
+});
 function addServer() {
   const box = $('#add-server'), msg = $('#server-msg'), v = fullIp(box.value);
   if (!v) { msg.className = 'muted bad'; msg.textContent = 'Type a server address first.'; return; }
   if (!/^\d{1,3}(\.\d{1,3}){3}(:\d+)?$/.test(v)) { msg.className = 'muted bad'; msg.textContent = `'${v}' is not a valid address (for example 10.0.0.20).`; return; }
   if (!extraServers.includes(v)) extraServers.push(v);
+  rows.forEach(r => { if (!r.server.trim()) { r.server = v; if (!isEmpty(r)) r.dirty = true; } });   // fill rows that have no server yet
+  document.querySelectorAll('#tbody tr').forEach(tr => { const c = tr.querySelector('[data-k="server"]'); const i = tr.dataset.row; if (c && i !== undefined && rows[i]) c.value = rows[i].server; });
+  scheduleValidate();
   box.value = ''; msg.className = 'muted ok'; msg.textContent = `Added ${v}.`;
   renderPw();
   const pw = $(`#pw-list input[data-pw="${CSS.escape(v)}"]`); if (pw) pw.focus();
@@ -428,6 +516,7 @@ $('#btn-scan').addEventListener('click', async () => {
   renderFound();
 });
 function addDeviceRows(list) {
+  rows = rows.filter(r => !isEmpty(r));
   list.forEach(x => rows.push(fromExport(x.row, x.config)));
   runNote = ''; buildTable(); validateNow();
 }
@@ -462,13 +551,13 @@ $('#btn-addip').addEventListener('click', addByIp);
 $('#add-ip').addEventListener('keydown', e => { if (e.key === 'Enter') addByIp(); });
 
 /* ---------- check and push ---------- */
-function setBusy(on) { working = on; ['#btn-check', '#btn-push', '#btn-blank', '#btn-clear'].forEach(s => $(s).disabled = on); }
+function setBusy(on) { working = on; ['#btn-check', '#btn-push', '#btn-clear'].forEach(s => $(s).disabled = on); }
 const locked = () => { if (working) alert('Please wait for the current check or push to finish.'); return working; };
 
 async function runCheck() {
   await validateNow();
   const idx = selectedIdx();
-  if (!idx.length) { alert('Select at least one display first.'); return; }
+  if (!idx.length) { alert('Tick at least one display first.'); return; }
   idx.forEach(i => { rows[i].busy = 'Checking...'; rows[i].error = ''; }); refreshAll();
   const res = await api('/api/read', {targets: idx.map(i => ({ip: rows[i].ip.trim(), hdmi: rows[i].hdmi}))});
   idx.forEach(i => { rows[i].busy = ''; });
@@ -482,7 +571,7 @@ async function runCheck() {
 
 async function pushOne(i) {
   const r = rows[i], s = r.server.trim();
-  r.busy = 'Pushing...'; r.error = ''; updateRow(i);
+  r.busy = 'Sending...'; r.error = ''; updateRow(i);
   const res = await api('/api/push', {row: toExport(r), password: pwBy[s] || '', no_password: !!noPw[s]});
   r.busy = '';
   const stamp = new Date().toLocaleString();
@@ -493,7 +582,7 @@ async function pushOne(i) {
 async function runPush() {
   await validateNow();
   const idx = selectedIdx();
-  if (!idx.length) { alert('Select at least one display first.'); return; }
+  if (!idx.length) { alert('Tick at least one display first.'); return; }
   const missing = serversNeedingPw().filter(s => !pwBy[s] && !noPw[s]);
   if (missing.length) {
     const blk = $('#pw-block'); blk.classList.add('flash'); blk.scrollIntoView({block:'center'});
@@ -501,7 +590,7 @@ async function runPush() {
     alert(`Enter the Tournament Manager password for: ${missing.join(', ')}\n(or tick "This server has no password").`);
     return;
   }
-  if (!confirm(`Push the table's settings to ${idx.length} display output(s)?`)) return;
+  if (!confirm(`Send the table's settings to ${idx.length} display output(s)? This changes those displays.`)) return;
   // Outputs on the same Pi go one after another; different Pis go in parallel.
   const groups = {};
   idx.forEach(i => { (groups[rows[i].ip.trim()] = groups[rows[i].ip.trim()] || []).push(i); });
@@ -509,7 +598,7 @@ async function runPush() {
   const worker = async () => { while (queue.length) { for (const i of queue.shift()) await pushOne(i); } };
   await Promise.all([worker(), worker(), worker(), worker()]);
   const ok = idx.filter(i => rows[i].pushed && !rows[i].error).length;
-  runNote = `pushed: ${ok} done, ${idx.length - ok} failed`;
+  runNote = `sent: ${ok} done, ${idx.length - ok} failed`;
 }
 // Lock the table while a check or push runs, so rows can't move underneath it.
 async function guarded(fn) {
@@ -519,7 +608,7 @@ async function guarded(fn) {
 }
 $('#btn-check').addEventListener('click', () => guarded(runCheck));
 $('#btn-push').addEventListener('click', () => guarded(runPush));
-$('#btn-log').addEventListener('click', () => download('push_results.csv', [['Time', 'IP', 'HDMI', 'Display Name', 'Result', 'Detail'], ...log]));
+$('#btn-log').addEventListener('click', () => download('send_results.csv', [['Time', 'IP', 'HDMI', 'Display Name', 'Result', 'Detail'], ...log]));
 
 /* ---------- keeping the app and this window in step ---------- */
 const sid = Math.random().toString(36).slice(2) + Date.now().toString(36);
@@ -529,16 +618,21 @@ const link = new EventSource('/api/events?sid=' + sid);
 link.onopen = () => { $('#lost').hidden = true; };
 link.onerror = () => { if (!window.__quitting) $('#lost').hidden = false; };
 // Warn before closing if there are edits that have not been pushed.
-window.addEventListener('beforeunload', e => { if (rows.some(r => r.dirty)) { e.preventDefault(); e.returnValue = ''; } });
+window.addEventListener('beforeunload', e => { if (!window.__quitting && rows.some(r => r.dirty)) { e.preventDefault(); e.returnValue = ''; } });
 
 /* ---------- start-up ---------- */
 $('#btn-quit').addEventListener('click', async () => {
-  if (!confirm('Stop the app? You can start it again any time.')) return;
+  // One check only: ask when there are unsent changes, otherwise just quit (it can be started again any time).
+  if (rows.some(r => r.dirty) && !confirm('Quit the app? Changes in the table that have not been sent to the displays will be lost.')) return;
   window.__quitting = true;
   await api('/api/quit');
   document.body.innerHTML = '<p style="padding:40px;font-family:sans-serif">The app has stopped. You can close this window.</p>';
   window.close();
 });
+document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('[data-panel]').forEach(p => { p.hidden = p.dataset.panel !== b.dataset.tab; });
+}));
 (async () => {
   buildTable();
   let saved = ''; try { saved = localStorage.getItem('tmPrefix') || ''; } catch (e) {}
