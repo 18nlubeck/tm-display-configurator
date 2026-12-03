@@ -72,6 +72,12 @@ PAGE = r"""<!doctype html>
   pre { background: #f3f4f7; padding: 8px; border-radius: 6px; margin: 4px 0; font-size: 12px; white-space: pre-wrap; }
   #pw-block { border: 1px solid #e3c36a; background: #fff8e1; border-radius: 8px; padding: 8px 12px; margin: 0 0 10px; }
   #pw-block.flash { border-color: var(--bad); background: #fdecea; }
+  input[type=password]::-ms-reveal, input[type=password]::-ms-clear { display: none; }   /* the browser's own eye vanishes after one use; we draw ours */
+  .pwwrap { position: relative; display: inline-block; }
+  .pwwrap input { padding-right: 32px; }
+  button.eye { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); border: 0; background: none; padding: 2px 5px; color: #555; line-height: 0; }
+  button.eye:hover { color: var(--navy); background: none !important; }
+  button.eye .off { display: none; } button.eye.on .off { display: inline; } button.eye.on .open { display: none; }
   .pwrow.need input[data-pw] { border-color: var(--bad); background: #fdecea; }
   .bang { display: none; width: 20px; height: 20px; line-height: 20px; border-radius: 50%; background: var(--bad); color: #fff; font-weight: 700; text-align: center; }
   .pwrow.need .bang { display: inline-block; }
@@ -423,10 +429,10 @@ function renderPw() {
   if (key === pwKey) { updatePwWarning(); return; }
   pwKey = key;
   list.innerHTML = servers.length ? servers.map(s => `<div class="pwrow" data-server="${esc(s)}"><span class="bang" title="A password is needed">!</span><span>TM server <b>${esc(s)}</b></span>` +
-      `<input type="${showPw[s] ? 'text' : 'password'}" data-pw="${esc(s)}" value="${esc(pwBy[s] || '')}" placeholder="TM password" style="width:190px" autocomplete="new-password" ${noPw[s] ? 'disabled' : ''}>` +
-      `<label><input type="checkbox" data-show="${esc(s)}" ${showPw[s] ? 'checked' : ''}> Show</label>` +
+      `<span class="pwwrap"><input type="${showPw[s] ? 'text' : 'password'}" data-pw="${esc(s)}" value="${esc(pwBy[s] || '')}" placeholder="TM password" style="width:210px" autocomplete="new-password" ${noPw[s] ? 'disabled' : ''}>` +
+      `<button type="button" class="eye${showPw[s] ? ' on' : ''}" data-eye="${esc(s)}" title="Show or hide the password" aria-label="Show or hide the password"><svg class="open" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg><svg class="off" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.9 17.9A10.9 10.9 0 0 1 12 19C5 19 1 12 1 12a18.5 18.5 0 0 1 5.1-5.9M9.9 4.2A9.1 9.1 0 0 1 12 5c7 0 11 7 11 7a18.5 18.5 0 0 1-2.2 3.2M1 1l22 22"/></svg></button></span>` +
       `<label><input type="checkbox" data-nopw="${esc(s)}" ${noPw[s] ? 'checked' : ''}> This server has no password</label>` +
-      (rowsDifferFrom(s) ? `<button class="link" data-useall="${esc(s)}">Use for all displays</button>` : '') +
+      (rowsDifferFrom(s) ? `<button class="link" data-useall="${esc(s)}" title="Sets the Server column of every row to this server. The password is not copied; each server keeps its own.">Use this server for all displays</button>` : '') +
       (serverInUse(s) ? '' : `<button class="link" data-rmserver="${esc(s)}" title="No display uses this server">Remove</button>`) + `</div>`).join('')
     : '<div class="muted" style="margin-top:4px">No server yet. Type one in the Server column below, or add one here.</div>';
   updatePwWarning();
@@ -454,6 +460,13 @@ function useServerForAll(s) {
   runNote = ''; refreshAll(); scheduleValidate();
 }
 $('#pw-block').addEventListener('click', e => {
+  const eye = e.target.closest('[data-eye]');
+  if (eye) {
+    const sv = eye.dataset.eye; showPw[sv] = !showPw[sv];
+    eye.classList.toggle('on', !!showPw[sv]);
+    const box = $(`#pw-block input[data-pw="${CSS.escape(sv)}"]`); if (box) { box.type = showPw[sv] ? 'text' : 'password'; box.focus(); }
+    return;
+  }
   if (e.target.dataset.useall !== undefined) useServerForAll(e.target.dataset.useall);
   if (e.target.dataset.rmserver !== undefined) removeServer(e.target.dataset.rmserver);
 });
@@ -475,8 +488,6 @@ $('#pw-block').addEventListener('input', e => {
   if (e.target.dataset.pw !== undefined) { pwBy[e.target.dataset.pw] = e.target.value; rows.forEach((_, i) => updateRow(i)); updatePwWarning(); }
 });
 $('#pw-block').addEventListener('change', e => {
-  const sh = e.target.dataset.show;
-  if (sh !== undefined) { showPw[sh] = e.target.checked; const b = $(`#pw-block input[data-pw="${CSS.escape(sh)}"]`); if (b) b.type = e.target.checked ? 'text' : 'password'; return; }
   const s = e.target.dataset.nopw; if (s === undefined) return;
   noPw[s] = e.target.checked;
   const box = $(`#pw-block input[data-pw="${CSS.escape(s)}"]`); if (box) box.disabled = e.target.checked;
