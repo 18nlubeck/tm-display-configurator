@@ -409,5 +409,109 @@ class StartupTests(unittest.TestCase):
         self.assertFalse(new.is_alive())
 
 
+
+def make_tm_db(path):
+    import sqlite3
+    c = sqlite3.connect(path)
+    c.executescript("""
+    create table divisions(id integer, name text, enabled integer, is_elim integer, match_type integer);
+    create table field_sets(id integer primary key, division integer, name text, type integer);
+    create table fields(id integer primary key, field_sets_id integer, name text);
+    create table pit_displays(id integer primary key, division integer, name text, default_screen integer);
+    create table config(id integer, value text);
+    insert into config values (1, 'SECRET-NOT-TO-BE-READ');
+    insert into divisions values (1, 'Default Division', 1, 0, 0);
+    insert into field_sets values (1, 0, 'Match Field Set #1', 1), (2, 0, 'Skills Field Set #1', 2);
+    insert into fields values (1, 1, 'Slugger'), (2, 1, 'Sugar Rush'), (3, 2, 'SC Field #1');
+    insert into pit_displays values (1, 1, 'Rankings', 0);
+    """)
+    c.commit(); c.close()
+
+
+class PlanAndDbTests(unittest.TestCase):
+    def test_read_tm_db(self):
+        import tempfile, os
+        d = tempfile.mkdtemp(); p = os.path.join(d, "x.db"); make_tm_db(p)
+        r = core.read_tm_db(p)
+        self.assertEqual([s["kind"] for s in r["sets"]], ["match", "skills"])
+        self.assertEqual([(f["id"], f["set"], f["name"]) for f in r["fields"]], [(1, 1, "Slugger"), (2, 1, "Sugar Rush"), (3, 2, "SC Field #1")])
+        self.assertEqual(r["pits"][0]["name"], "Rankings")
+        self.assertNotIn("SECRET", json.dumps(r))
+        self.assertEqual(core.read_tm_db_bytes(open(p, "rb").read()), r)
+
+    def test_not_a_tm_file(self):
+        with self.assertRaises(ValueError):
+            core.read_tm_db_bytes(b"this is not a database")
+
+    def test_plan_mode_allows_missing_ip_and_server(self):
+        row = {"IP": "", "HDMI": "1", "Name": "Pit 1", "Type": "Pit", "PitID": "1", "Server": ""}
+        self.assertEqual(core.validate_rows([row])[0]["problem"], "IP address is required")
+        r = core.validate_rows([row], plan=True)[0]
+        self.assertIsNone(r["problem"])
+        self.assertEqual(r["missing"], ["IP", "Server"])
+
+    def test_plan_mode_still_checks_other_things(self):
+        row = {"IP": "", "HDMI": "1", "Name": "", "Type": "Pit", "PitID": "1", "Server": ""}
+        self.assertIsNotNone(core.validate_rows([row], plan=True)[0]["problem"])
+
+    def test_csv_keeps_planned_rows_only_when_asked(self):
+        text = "IP,HDMI,Name,Type,FieldSet,Field,PitID,Server,Password,Overlay,KeyColor\n,1,,Pit,,,6,10.0.0.20,,false,\n"
+        self.assertEqual(len(core.parse_csv_text(text)), 0)
+        self.assertEqual(len(core.parse_csv_text(text, keep_planned=True)), 1)
+
+    def test_field_cannot_be_duplicated_but_audience_and_pit_can(self):
+        f = {"IP": "", "HDMI": "1", "Name": "F", "Type": "Field", "FieldSet": "1", "Field": "2", "Server": "s"}
+        a = {"IP": "", "HDMI": "1", "Name": "A", "Type": "Audience", "FieldSet": "1", "Server": "s"}
+        p = {"IP": "", "HDMI": "1", "Name": "P", "Type": "Pit", "PitID": "1", "Server": "s"}
+        r = core.validate_rows([f, dict(f), a, dict(a), p, dict(p)], plan=True)
+        self.assertEqual([x["problem"] is None for x in r], [True, False, True, True, True, True])
+        self.assertIn("only have one display", r[1]["problem"])
+
+    def test_parse_arp(self):
+        win = "  10.0.0.145   d8-3a-dd-12-34-56   dynamic\n  224.0.0.22  01-00-5e-00-00-16  static\n  255.255.255.255 ff-ff-ff-ff-ff-ff static"
+        self.assertEqual(core.parse_arp(win), {"10.0.0.145": "d8:3a:dd:12:34:56"})
+        self.assertEqual(core.parse_arp("10.0.0.9 dev eth0 lladdr D8:3A:DD:00:00:01 REACHABLE\n10.0.0.8 dev eth0  FAILED"),
+                         {"10.0.0.9": "d8:3a:dd:00:00:01"})
+
+    def test_shared_mac_is_not_trusted(self):
+        found = [{"ip": "10.0.0.5"}, {"ip": "10.0.0.6"}, {"ip": "10.0.0.7"}]
+        core.add_macs(found, {"10.0.0.5": "aa:aa:aa:aa:aa:aa", "10.0.0.6": "aa:aa:aa:aa:aa:aa", "10.0.0.7": "bb:bb:bb:bb:bb:bb"})
+        self.assertEqual([f["mac"] for f in found], ["", "", "bb:bb:bb:bb:bb:bb"])
+
+
+class PlanAppTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import tempfile
+        os.environ["TMDC_DATA"] = tempfile.mkdtemp()
+        cls.srv = app.make_server(0)
+        cls.base = f"http://127.0.0.1:{cls.srv.server_address[1]}"
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown(); cls.srv.server_close()
+
+    def test_tmdb_upload_and_bad_upload(self):
+        import tempfile
+        p = os.path.join(tempfile.mkdtemp(), "x.db"); make_tm_db(p)
+        r = requests.post(self.base + "/api/tmdb", data=open(p, "rb").read(), headers={"X-TM": "1"}, timeout=10).json()
+        self.assertEqual(len(r["layout"]["fields"]), 3)
+        bad = requests.post(self.base + "/api/tmdb", data=b"junk", headers={"X-TM": "1"}, timeout=10).json()
+        self.assertIn("error", bad)
+        self.assertEqual(requests.post(self.base + "/api/tmdb", data=b"x", timeout=10).status_code, 403)
+
+    def test_state_roundtrip(self):
+        st = {"v": 2, "rows": [{"name": "A"}]}
+        self.assertTrue(requests.post(self.base + "/api/state_save", json={"state": st}, headers={"X-TM": "1"}, timeout=5).json()["ok"])
+        got = requests.post(self.base + "/api/state_load", json={}, headers={"X-TM": "1"}, timeout=5).json()
+        self.assertEqual(got["state"], st)
+
+    def test_validate_plan_flag(self):
+        row = {"IP": "", "HDMI": "1", "Name": "P", "Type": "Pit", "PitID": "1", "Server": ""}
+        r = requests.post(self.base + "/api/validate", json={"rows": [row], "plan": True}, headers={"X-TM": "1"}, timeout=5).json()
+        self.assertIsNone(r["results"][0]["problem"])
+
+
 if __name__ == "__main__":
     unittest.main()

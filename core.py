@@ -3,12 +3,17 @@ import csv
 import io
 import json
 import re
+import os
 import socket
+import sqlite3
+import subprocess
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import requests
 
-__version__ = "1.3.6"
+__version__ = "2.0.0"
 
 # Display type numbers used by the Pi
 TYPES = {"audience": "1", "pit": "2", "field": "3"}
@@ -35,15 +40,16 @@ def check_ip(ip):
 
 
 # ---------------------------------------------------------------- CSV -> jobs
-def parse_csv_text(text):
-    """Return [(line_number, row_dict)] for every CSV row that has an IP."""
+def parse_csv_text(text, keep_planned=False):
+    """Return [(line_number, row_dict)] for every CSV row that has an IP.
+    keep_planned=True (the app) also keeps rows that have a Type but no IP yet: planned displays."""
     reader = csv.DictReader(io.StringIO(text.lstrip("\ufeff"), newline=""))
     missing = [c for c in REQUIRED_COLUMNS if c not in (reader.fieldnames or [])]
     if missing:
         raise ValueError(
             f"The CSV is missing columns: {', '.join(missing)}. "
             "Make sure you exported the 'Export' tab (not another tab) as CSV.")
-    return [(n, row) for n, row in enumerate(reader, start=2) if clean(row, "IP")]
+    return [(n, row) for n, row in enumerate(reader, start=2) if clean(row, "IP") or (keep_planned and clean(row, "Type"))]
 
 
 def hdmi_index(row):
@@ -57,14 +63,15 @@ def hdmi_index(row):
     return n - 1
 
 
-def build_payload(row):
-    """Turn one CSV row into the JSON body the Pi expects. Raises ValueError."""
+def build_payload(row, plan=False):
+    """Turn one CSV row into the JSON body the Pi expects. Raises ValueError.
+    plan=True allows a blank Server (the row is not ready to send, but everything else is checked)."""
     t = clean(row, "Type").lower()
     if t not in TYPES:
         raise ValueError("Choose a Type (Audience, Pit or Field)" if not t else f"Type must be Audience, Pit or Field (got '{clean(row, 'Type')}')")
     if not clean(row, "Name"):
         raise ValueError("Display Name is required")
-    if not clean(row, "Server"):
+    if not clean(row, "Server") and not plan:
         raise ValueError("Server is required")
 
     payload = {
@@ -105,30 +112,45 @@ def target_text(type_name, fieldset="", field="", pit=""):
     return ""
 
 
-def validate_rows(rows, labels=None):
+def validate_rows(rows, labels=None, plan=False):
     """Check every row (a list of dicts in the Export layout), in order.
-    Returns one result per row: {problem, payload, idx, target}. Sends nothing.
-    `labels` names each row in the "same output as ..." message (default "row N")."""
-    results, seen = [], {}
+    Returns one result per row: {problem, payload, idx, target, missing}. Sends nothing.
+    `labels` names each row in the "same output as ..." message (default "row N").
+    plan=True is for planning an event before the IP addresses are known: a blank IP or Server is not a
+    problem, it is listed in `missing` instead (so the row is simply not ready to send yet)."""
+    results, seen, fields_seen = [], {}, {}
     for n, row in enumerate(rows):
         label = labels[n] if labels else f"row {n + 1}"
         ip = clean(row, "IP")
         try:
+            missing = []
             if not ip:
-                raise ValueError("IP address is required")
-            check_ip(ip)
+                if not plan:
+                    raise ValueError("IP address is required")
+                missing.append("IP")
+            else:
+                check_ip(ip)
             idx = hdmi_index(row)
-            payload = build_payload(row)
-            if (ip, idx) in seen:
+            payload = build_payload(row, plan=plan)
+            if plan and not payload["server"]:
+                missing.append("Server")
+            if payload.get("displaytype") == "3" and payload.get("fieldid"):
+                fkey = (payload.get("fieldsetid"), payload.get("fieldid"))
+                if fkey in fields_seen:
+                    raise ValueError(f"Field {fkey[1]} (Set {fkey[0]}) already has a display ({fields_seen[fkey]}); "
+                                     "a field can only have one display")
+                fields_seen[fkey] = label
+            if ip and (ip, idx) in seen:
                 raise ValueError(f"same IP + HDMI output as {seen[(ip, idx)]}; "
                                  "the second would overwrite the first")
-            seen[(ip, idx)] = label
-            results.append({"problem": None, "payload": payload, "idx": idx,
+            if ip:
+                seen[(ip, idx)] = label
+            results.append({"problem": None, "payload": payload, "idx": idx, "missing": missing,
                             "target": target_text(clean(row, "Type"), payload.get("fieldsetid", ""),
                                                   payload.get("fieldid", ""),
                                                   payload.get("pitdisplayid", ""))})
         except ValueError as e:
-            results.append({"problem": str(e), "payload": None, "idx": None, "target": ""})
+            results.append({"problem": str(e), "payload": None, "idx": None, "target": "", "missing": []})
     return results
 
 
@@ -326,4 +348,108 @@ def scan_network(prefix, start=1, end=254, port=80, workers=64):
     hosts = [f"{nums[0]}.{nums[1]}.{nums[2]}.{n}" for n in range(start, end + 1)]
     with ThreadPoolExecutor(max_workers=workers) as pool:
         found = [f for f in pool.map(lambda h: _probe(h, port), hosts) if f]
+    return found
+
+
+# ------------------------------------------------ the Tournament Manager database
+def read_tm_db(path):
+    """Read the field sets, fields and pit displays from a Tournament Manager .db file.
+
+    Only those tables are opened, and the file is opened read-only: nothing else in it (teams, scores,
+    settings, passwords) is read. Raises ValueError with a plain message if this is not such a file."""
+    try:
+        uri = Path(path).resolve().as_uri() + "?mode=ro"
+        con = sqlite3.connect(uri, uri=True)
+    except (sqlite3.Error, OSError) as e:
+        raise ValueError(f"Could not open that file: {e}")
+    try:
+        have = {r[0] for r in con.execute("select name from sqlite_master where type='table'")}
+        if not {"field_sets", "fields"} <= have:
+            raise ValueError("This does not look like a Tournament Manager file (no field sets were found).")
+        divisions = {}
+        if "divisions" in have:
+            divisions = {r[0]: (r[1] or "") for r in con.execute("select id, name from divisions")}
+            enabled = [r[0] for r in con.execute("select id from divisions where enabled = 1")]
+        else:
+            enabled = []
+        sets = [{"id": r[0], "name": r[2] or f"Field Set {r[0]}", "kind": {1: "match", 2: "skills"}.get(r[3], "other"),
+                 "division": divisions.get(r[1], "")}
+                for r in con.execute("select id, division, name, type from field_sets order by id")]
+        fields = [{"id": r[0], "set": r[1], "name": r[2] or f"Field {r[0]}"}
+                  for r in con.execute("select id, field_sets_id, name from fields order by id")]
+        pits = []
+        if "pit_displays" in have:
+            pits = [{"id": r[0], "name": r[2] or f"Pit Display {r[0]}", "division": divisions.get(r[1], "")}
+                    for r in con.execute("select id, division, name from pit_displays order by id")]
+    except sqlite3.Error as e:
+        if "not a database" in str(e):
+            raise ValueError("This does not look like a Tournament Manager file.")
+        raise ValueError(f"Could not read that file ({e}). If Tournament Manager is running, copy the file first "
+                         "and choose the copy.")
+    finally:
+        con.close()
+    return {"sets": sets, "fields": fields, "pits": pits, "multi_division": len(enabled) > 1}
+
+
+def read_tm_db_bytes(data):
+    """Same as read_tm_db, for a file that was uploaded (the copy is deleted straight away)."""
+    fd, tmp = tempfile.mkstemp(suffix=".db")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        return read_tm_db(tmp)
+    finally:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+
+
+# ------------------------------------------------ MAC addresses (advanced)
+_MAC = r"([0-9a-fA-F]{2}(?:[:-][0-9a-fA-F]{2}){5})"
+
+
+def parse_arp(text):
+    """{ip: 'aa:bb:cc:dd:ee:ff'} from the output of `arp -a` (Windows/macOS/Linux) or `ip neigh` (Linux).
+    Broadcast and multicast entries are left out."""
+    out = {}
+    for line in text.splitlines():
+        ip = re.search(r"\b(\d{1,3}(?:\.\d{1,3}){3})\b", line)
+        mac = re.search(_MAC, line)
+        if not (ip and mac):
+            continue
+        m = mac.group(1).lower().replace("-", ":")
+        if m == "ff:ff:ff:ff:ff:ff" or m.startswith(("01:00:5e", "33:33")) or m == "00:00:00:00:00:00":
+            continue
+        out[ip.group(1)] = m
+    return out
+
+
+def arp_table():
+    """The computer's current IP -> MAC table (empty if it cannot be read)."""
+    commands = [["arp", "-a"]] if os.name == "nt" else [["ip", "neigh"], ["arp", "-an"]]
+    flags = 0x08000000 if os.name == "nt" else 0          # no console window flash from the .exe
+    for cmd in commands:
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=6, creationflags=flags)
+            table = parse_arp(r.stdout or "")
+            if table:
+                return table
+        except (OSError, subprocess.SubprocessError):
+            continue
+    return {}
+
+
+def add_macs(found, table=None):
+    """Add a 'mac' to each found display. A MAC that appears on more than one IP belongs to a router
+    (the displays are on another network), so it is not trusted and left blank."""
+    table = arp_table() if table is None else table
+    count = {}
+    for d in found:
+        m = table.get(d["ip"].split(":")[0])
+        if m:
+            count[m] = count.get(m, 0) + 1
+    for d in found:
+        m = table.get(d["ip"].split(":")[0], "")
+        d["mac"] = m if m and count.get(m) == 1 else ""
     return found

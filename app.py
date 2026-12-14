@@ -38,14 +38,24 @@ APP_TITLE = "Tournament Manager Display Configurator Tool"
 ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
 MAX_BODY = 2_000_000          # bytes; a 50-row CSV is a few KB
 MAX_ROWS = 200
+MAX_DB = 400_000_000         # bytes; a Tournament Manager file with logos can be tens of MB
+MAX_STATE = 1_000_000
 
 
 # ----------------------------------------------------- logging and messages
-def log_path():
-    base = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), ".config")
-    folder = os.path.join(base, "TMDisplayConfigurator")
+def data_dir():
+    base = os.environ.get("TMDC_DATA") or os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), ".config")
+    folder = base if os.environ.get("TMDC_DATA") else os.path.join(base, "TMDisplayConfigurator")
     os.makedirs(folder, exist_ok=True)
-    return os.path.join(folder, "app.log")
+    return folder
+
+
+def log_path():
+    return os.path.join(data_dir(), "app.log")
+
+
+def state_path():
+    return os.path.join(data_dir(), "plan.json")
 
 
 def setup_logging():
@@ -212,7 +222,7 @@ def api_info(data, server):
 
 def api_parse(data, server):
     try:
-        parsed = core.parse_csv_text(str(data.get("text", "")))
+        parsed = core.parse_csv_text(str(data.get("text", "")), keep_planned=True)
     except ValueError as e:
         return {"error": str(e)}
     if not parsed:
@@ -228,8 +238,8 @@ def api_validate(data, server):
         rows = _as_rows(data.get("rows", []))
     except ValueError as e:
         return {"error": str(e)}
-    return {"results": [{"problem": r["problem"], "payload": r["payload"], "target": r["target"]}
-                        for r in core.validate_rows(rows)]}
+    return {"results": [{"problem": r["problem"], "payload": r["payload"], "target": r["target"], "missing": r["missing"]}
+                        for r in core.validate_rows(rows, plan=bool(data.get("plan")))]}
 
 
 def _read_one(target):
@@ -258,7 +268,35 @@ def api_scan(data, server):
                                   int(data.get("end", 254)), port=int(data.get("port", 80)))
     except (ValueError, TypeError) as e:
         return {"error": str(e)}
+    if data.get("macs"):
+        core.add_macs(found)
     return {"found": found}
+
+
+def api_state_load(data, server):
+    """The table from last time (never contains passwords)."""
+    try:
+        with open(state_path(), encoding="utf-8") as f:
+            return {"state": json.load(f)}
+    except (OSError, ValueError):
+        return {"state": None}
+
+
+def api_state_save(data, server):
+    state = data.get("state")
+    if not isinstance(state, dict):
+        return {"ok": False, "error": "nothing to save"}
+    text = json.dumps(state)
+    if len(text) > MAX_STATE:
+        return {"ok": False, "error": "the table is too large to save"}
+    tmp = state_path() + ".tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, state_path())                  # never leaves a half-written file behind
+    except OSError as e:
+        return {"ok": False, "error": f"could not save: {e}"}
+    return {"ok": True}
 
 
 def api_push(data, server):
@@ -288,7 +326,8 @@ def api_quit(data, server):
 
 
 ROUTES = {"/api/info": api_info, "/api/parse": api_parse, "/api/validate": api_validate,
-          "/api/read": api_read, "/api/scan": api_scan, "/api/push": api_push, "/api/quit": api_quit}
+          "/api/read": api_read, "/api/scan": api_scan, "/api/push": api_push, "/api/quit": api_quit,
+          "/api/state_load": api_state_load, "/api/state_save": api_state_save}
 
 
 # ------------------------------------------------------------------- HTTP
@@ -345,11 +384,29 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, PAGE.replace("__VERSION__", core.__version__), "text/html; charset=utf-8")
         self._json(404, {"error": "not found"})
 
+    def _tmdb(self):
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        if length <= 0 or length > MAX_DB:
+            return self._json(413, {"error": "That file is empty or too large to be a Tournament Manager file."})
+        try:
+            data = self.rfile.read(length)
+            self._json(200, {"layout": core.read_tm_db_bytes(data)})
+        except ValueError as e:
+            self._json(200, {"error": str(e)})
+        except Exception as e:
+            logging.exception("error reading Tournament Manager file")
+            self._json(500, {"error": f"internal error: {e}"})
+
     def do_POST(self):
         # Only our own page can call the API: right Host and a custom header
         # (browsers will not send that header cross-site without our permission).
         if not self._host_ok() or self.headers.get("X-TM") != "1":
             return self._json(403, {"error": "forbidden"})
+        if self.path == "/api/tmdb":                      # a Tournament Manager file, sent as raw bytes
+            return self._tmdb()
         route = ROUTES.get(self.path)
         if route is None:
             return self._json(404, {"error": "not found"})

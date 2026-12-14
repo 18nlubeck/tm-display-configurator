@@ -15,8 +15,8 @@ in one click, instead of opening each Pi's web page by hand.
 
 | Piece | What it does |
 |---|---|
-| **The app** (`TMDisplayConfigurator.exe`, Windows) | One page with an editable table of displays. Add displays by searching the network, by IP, or from a CSV. Check what is on each one, edit anything, sort the table, and send the settings. No install and no Python needed. |
-| **Sheet template** (`templates/TM_Display_Configurator_Template.xlsx`) | Optional. Plan many displays in advance: pick names from dropdowns and the sheet fills in the Field Set / Field / Pit IDs and checks every row. Works in Google Sheets and Excel. |
+| **The app** (`TMDisplayConfigurator.exe`, Windows) | Plan the whole event from the Tournament Manager `.db` file with no IPs, then fill the IPs in by searching the network. Automatic names, an editable table, and a table that is saved between runs. Check what is on each one, edit anything, sort the table, and send the settings. No install and no Python needed. |
+| **Sheet template** (`templates/TM_Display_Configurator_Template.xlsx`) | Optional. Plan many displays in advance: pick names from dropdowns and the sheet fills in the Field Set / Field / Pit IDs and checks every row. IP and Display Name can be left blank; the app fills them in. Works in Google Sheets and Excel. |
 | **`push.py`** | The same push from the command line, for people who prefer that. |
 
 ## Quick start (event staff)
@@ -24,22 +24,31 @@ in one click, instead of opening each Pi's web page by hand.
 1. **Download** `TMDisplayConfigurator.exe` (and the sheet template if you want it) from the [latest release](../../releases/latest).
 2. **Run `TMDisplayConfigurator.exe`.** The app opens in its own window (using Edge or Chrome, which Windows already has).
    **Closing that window quits the app.** Starting it again while it is open opens another window on the same running app.
-3. **Add your displays** in section 1 (any mix of these; use the three tabs):
-   - **From the network:** check the *Network prefix* (e.g. `10.0.0.`), click **Search**, tick the displays you want, and
-     **Add selected to the table**. No sheet needed. If the computer is on several networks, each one is listed next to
-     the prefix box; click one to use it.
-   - **By IP address:** type `145` (uses the prefix) or a full IP and click **Add**.
-   - **From a CSV:** drop in the **Export** tab of the sheet saved as CSV (see below).
-   - **Or type them in:** use the empty row at the bottom of the table. Typing in it adds a fresh empty row below.
-4. **Enter the Tournament Manager password** in the yellow box at the top of section 2 (once per server, kept in memory only,
-   never saved or put in downloads). Use **Add server** to add a server before any display uses it, and **Remove** to drop
-   one that nothing uses. The **Send** button stays off, with a red warning, until each server has a password or is ticked
+3. **Before the event: plan it (section 1).** Choose your Tournament Manager `.db` file (or drop it on the box). Only the field sets,
+   fields and pit displays are read; nothing else in the file is read, changed or kept. Click **Create rows**: you get one row per
+   field, audience display and pit display, already named and with the right Field Set / Field / Pit IDs. No IP addresses are needed
+   yet. The table is saved automatically, so you can close the app and come back. (No `.db`? Type a field number in the **Shows**
+   column; for a field in a set other than 1 type `set/field`, e.g. `2/4`.)
+4. **Automatic names.** Names follow the display type and field (edit the patterns in section 1, or untick *Name displays
+   automatically*). Typing in a **Name** cell overrides that one row; the **↺** beside it brings the automatic name back.
+5. **Enter the Tournament Manager server and password** in the yellow box at the top of section 2 (kept in memory only,
+   never saved or put in downloads). The **Send** button stays off until each server has a password or is ticked
    *This server has no password*. Displays never report their password, so it is sent but not checked.
-5. **Review and edit** in the table. Every cell can be changed; cells that don't apply to the chosen Type are greyed out.
+6. **At the event: fill in the IPs (section 3).** With the displays powered on, click **Search**, then:
+   - **Fill IPs in order** gives the found displays (lowest IP first) to the rows that have no IP, top to bottom; or
+   - pick a row for each found display with **Put on row...** (unplug one display to see which one disappears); or
+   - **Match by name**, if the displays already carry the same names; or
+   - do nothing: displays you have assigned before are recognised by their **MAC address** and filled in automatically.
+   Other ways to add a display: **By IP address** (type `145` to use the prefix) or **From a CSV** (the sheet's Export tab).
+   In the table, type an IP (or just its last number) and press **Enter** to jump to the next row; an HDMI 2 row right under an
+   HDMI 1 row copies the IP. **Clear IPs** empties the column for the next event but keeps everything else.
+   Tick **Show advanced columns** (above the table) to see HDMI, Overlay, MAC and Server; HDMI, Overlay and Server also appear by themselves when a row uses them. **Network prefix** (same bar) is what a bare last number such as `12` expands to. Audience and Pit rows can be duplicated with the ⧉ button; a field can only have one display.
+7. **Review and edit** in the table. Every cell can be changed; cells that don't apply to the chosen Type are greyed out.
    Click a column heading to sort. The **✕** at the left of a row removes it. The Status column says what will happen:
 
    | Status | Meaning |
    |---|---|
+   | Needs IP | Planned, waiting for an IP; not sent until it has one |
    | Not checked yet | Valid, but the display hasn't been read yet |
    | Matches the display | The display already has these settings |
    | Will change: ... | Lists what differs from the display |
@@ -47,8 +56,8 @@ in one click, instead of opening each Pi's web page by hand.
    | Can't reach: / Failed: ... | The display didn't answer, or the settings didn't stick |
    | Done - verified | Sent, then read back and confirmed |
 
-6. **Check displays** reads the ticked rows and shows what would change. It changes nothing.
-7. **Send settings** writes the table's values to the ticked displays. Rows end as *Done - verified* or say what went wrong.
+8. **Check displays** reads the ticked rows and shows what would change. It changes nothing.
+9. **Send settings** writes the table's values to the ticked displays. Rows end as *Done - verified* or say what went wrong.
    **Download results** (it appears after a send) saves a record of what happened.
 
 **Which file do I run?** Only `TMDisplayConfigurator.exe`; that is the one on the release page.
@@ -66,7 +75,8 @@ the release is built publicly by GitHub Actions from that source.
 
 1. **Lookup tab** (once per event): your TM server IP(s), field sets, fields and pit displays. The server password is optional.
 2. **Displays tab:** set the **Subnet Prefix** (cell C2), then one row per display output. Type just the last octet of each
-   Pi's IP (e.g. `145`), pick the Type, and pick the Field or Pit Display by name. Every row you want sent must show **OK**
+   Pi's IP (e.g. `145`), pick the Type, then pick from the dropdowns: the Field Set (Audience and Field displays), the Field
+   (its list shows only the chosen Field Set's fields), the Pit Display (Pit displays) and the Server. Every row you want sent must show **OK**
    in the Check column; the banner at the top counts rows that will be sent or skipped.
 3. **Save the Export tab as CSV**, then drop it on the app.
    - *Google Sheets:* open the **Export** tab, then File > Download > Comma Separated Values (.csv).
@@ -94,7 +104,8 @@ Key Color is only used when Overlay is on.
 - The table is locked while a check or send is running, so results can't land on the wrong row.
 - The app listens on your own computer only (`127.0.0.1`) and rejects requests from other web pages.
 - Only one copy runs at a time: starting it again reuses the running copy, or replaces an older version.
-- Closing the window with edits that haven't been sent asks you to confirm first.
+- The table is saved automatically on this computer (never the passwords), so closing the window loses nothing.
+- The Tournament Manager `.db` is opened read-only, only four tables are read, and the upload is deleted straight away.
 - Send is switched off, with a red warning, until every ticked server has a password (or is marked as having none).
 - Network search only probes private address ranges (10.x, 172.16-31.x, 192.168.x) on one /24 at a time.
 
